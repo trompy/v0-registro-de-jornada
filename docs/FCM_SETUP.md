@@ -141,4 +141,4 @@ Las notificaciones se envían automáticamente cuando:
 Los administradores reciben notificaciones en tiempo real, incluso si tienen la aplicación cerrada.
 \`\`\`
 
-```json file="" isHidden
+\`\`\`json file="" isHidden

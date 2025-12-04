@@ -48,5 +48,5 @@ C:\Program Files\Android\Android Studio\jbr
 \`\`\`
 
 Luego actualiza la ruta en **android/gradle.properties**:
-```properties
+\`\`\`properties
 org.gradle.java.home=C:\\Program Files\\Android\\Android Studio\\jbr

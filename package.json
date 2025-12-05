@@ -98,14 +98,6 @@
     "tw-animate-css": "1.3.3",
     "typescript": "^5"
   },
-  "packageManager": "pnpm@9.0.0",
-  "pnpm": {
-    "overrides": {
-      "libpq": "npm:noop@1.0.0",
-      "pg": "npm:noop@1.0.0",
-      "pg-native": "npm:noop@1.0.0"
-    }
-  },
   "trustedDependencies": [
     "pg-native"
   ]

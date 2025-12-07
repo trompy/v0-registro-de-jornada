@@ -92,8 +92,8 @@ export function WhatsAppReminderSettings({ userId }: WhatsAppReminderSettingsPro
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <MessageSquare className="h-5 w-5 text-green-600" />
-            Recordatorios WhatsApp
+            <Phone className="h-5 w-5 text-blue-600" />
+            Número de teléfono
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -107,24 +107,29 @@ export function WhatsAppReminderSettings({ userId }: WhatsAppReminderSettingsPro
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <MessageSquare className="h-5 w-5 text-green-600" />
-          Recordatorios WhatsApp
+          <Phone className="h-5 w-5 text-blue-600" />
+          Número de teléfono
         </CardTitle>
         <CardDescription>
-          Recibe recordatorios automáticos por WhatsApp si olvidas fichar en tu horario laboral
+          Asocia tu número de teléfono para iniciar sesión y recibir recordatorios por WhatsApp
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            Debes tener WhatsApp instalado en este dispositivo. Los recordatorios solo se envían en días laborales,
-            excluyendo festivos y vacaciones.
+            <strong>Usos del número de teléfono:</strong>
+            <ul className="mt-2 ml-4 list-disc text-sm space-y-1">
+              <li>Iniciar sesión con tu número en lugar del email</li>
+              <li>Recibir recordatorios de fichaje por WhatsApp (opcional)</li>
+            </ul>
           </AlertDescription>
         </Alert>
 
         <div className="space-y-2">
-          <Label htmlFor="phone">Número de teléfono (formato internacional)</Label>
+          <Label htmlFor="phone" className="text-base font-semibold">
+            Tu número de teléfono
+          </Label>
           <div className="flex items-center gap-2">
             <Phone className="h-4 w-4 text-muted-foreground" />
             <Input
@@ -139,32 +144,49 @@ export function WhatsAppReminderSettings({ userId }: WhatsAppReminderSettingsPro
           <p className="text-xs text-muted-foreground">
             Incluye el código de país (ej: +34 para España, +52 para México)
           </p>
+          {phoneNumber && <p className="text-xs text-green-600 font-medium">✓ Podrás iniciar sesión con este número</p>}
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border p-4">
-          <div className="space-y-0.5">
-            <Label htmlFor="enabled">Habilitar recordatorios</Label>
-            <p className="text-xs text-muted-foreground">
-              Recibirás un mensaje si no has fichado después del inicio de tu turno
-            </p>
+        <div className="border-t pt-4">
+          <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-green-600" />
+            Recordatorios WhatsApp (opcional)
+          </h3>
+
+          <div className="flex items-center justify-between rounded-lg border p-4">
+            <div className="space-y-0.5">
+              <Label htmlFor="enabled">Habilitar recordatorios</Label>
+              <p className="text-xs text-muted-foreground">
+                Recibirás un mensaje si no has fichado después del inicio de tu turno
+              </p>
+            </div>
+            <Switch id="enabled" checked={enabled} onCheckedChange={setEnabled} disabled={saving || !phoneNumber} />
           </div>
-          <Switch id="enabled" checked={enabled} onCheckedChange={setEnabled} disabled={saving || !phoneNumber} />
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="minutes">Tiempo de espera antes del recordatorio (minutos)</Label>
-          <Input
-            id="minutes"
-            type="number"
-            min="5"
-            max="60"
-            value={reminderMinutes}
-            onChange={(e) => setReminderMinutes(Number.parseInt(e.target.value))}
-            disabled={saving || !enabled}
-          />
-          <p className="text-xs text-muted-foreground">
-            Recibirás el recordatorio {reminderMinutes} minutos después del inicio de tu turno si no has fichado
-          </p>
+          {enabled && (
+            <div className="space-y-2 mt-4">
+              <Label htmlFor="minutes">Tiempo de espera antes del recordatorio (minutos)</Label>
+              <Input
+                id="minutes"
+                type="number"
+                min="5"
+                max="60"
+                value={reminderMinutes}
+                onChange={(e) => setReminderMinutes(Number.parseInt(e.target.value))}
+                disabled={saving}
+              />
+              <p className="text-xs text-muted-foreground">
+                Recibirás el recordatorio {reminderMinutes} minutos después del inicio de tu turno si no has fichado
+              </p>
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription className="text-xs">
+                  Los recordatorios solo se envían en días laborales, excluyendo festivos y vacaciones. Debes tener
+                  WhatsApp instalado.
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
         </div>
 
         {error && (

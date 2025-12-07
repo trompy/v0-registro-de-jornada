@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X } from "lucide-react"
+import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X, User } from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
 import { WorkCentersTab } from "@/components/admin/work-centers-tab"
 import { ManualEmployeeForm } from "@/components/manual-employee-form"
@@ -16,12 +16,11 @@ import { VacationManagementTab } from "@/components/admin/vacation-management-ta
 import { TimeRecordsTab } from "@/components/admin/time-records-tab"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
-import { HolidaysManagement } from "@/components/admin/holidays-management"
 import { AdminNotifications } from "@/components/admin/admin-notifications"
-import { FCMTokenManager } from "@/components/fcm-token-manager"
 import { Capacitor } from "@capacitor/core"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
-import { CompanySettingsTab } from "@/components/admin/company-settings-tab" // Import CompanySettingsTab
+import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
+import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
 
 console.log("[v0] Admin page - Platform detection:", {
   isNative: Capacitor.isNativePlatform(),
@@ -459,6 +458,17 @@ export default function AdminPage() {
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
             </Button>
+            <Button
+              variant={activeTab === "profile" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("profile")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <User className="h-4 w-4 mr-2" />
+              Perfil
+            </Button>
           </div>
         </div>
       )}
@@ -471,7 +481,7 @@ export default function AdminPage() {
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-7 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          <TabsList className="grid w-full grid-cols-8 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -527,6 +537,14 @@ export default function AdminPage() {
               <Building2 className="h-5 w-5" />
               <span className="hidden sm:inline">Empresa</span>
               <span className="sm:hidden text-[10px]">Emp.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="profile"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <User className="h-5 w-5" />
+              <span className="hidden sm:inline">Perfil</span>
+              <span className="sm:hidden text-[10px]">Perf.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -799,15 +817,11 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="company" className="space-y-6 mt-6">
-            <div className="space-y-4">
-              {selectedCompanyId && adminId && (
-                <>
-                  {!Capacitor.isNativePlatform() && <FCMTokenManager />}
-                  <HolidaysManagement companyId={selectedCompanyId} userId={adminId} />
-                </>
-              )}
-              <CompanySettingsTab settings={companySettings} />
-            </div>
+            <CompanyManagementTab companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="profile" className="space-y-6 mt-6">
+            <ProfileTab userId={adminId} />
           </TabsContent>
         </Tabs>
       </div>

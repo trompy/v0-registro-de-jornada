@@ -17,6 +17,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [fullName, setFullName] = useState("")
+  const [phoneNumber, setPhoneNumber] = useState("")
   const [companyName, setCompanyName] = useState("")
   const [invitationCode, setInvitationCode] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +71,7 @@ export default function SignUpPage() {
         id: authData.user.id,
         email: email.trim(),
         full_name: fullName.trim(),
+        phone_number: phoneNumber.trim() || null,
         company_id: companyData.id,
         role: "admin",
         is_active: true,
@@ -138,6 +140,7 @@ export default function SignUpPage() {
           .update({
             is_active: true,
             full_name: fullName.trim(),
+            phone_number: phoneNumber.trim() || null,
             company_id: invitationData.company_id,
             role: invitationData.role || "employee",
             deactivated_at: null,
@@ -190,6 +193,7 @@ export default function SignUpPage() {
         id: authData.user.id,
         email: email.trim(),
         full_name: fullName.trim(),
+        phone_number: phoneNumber.trim() || null,
         company_id: invitationData.company_id,
         role: invitationData.role || "employee",
         is_active: true,
@@ -299,6 +303,17 @@ export default function SignUpPage() {
                         />
                       </div>
                       <div className="grid gap-2">
+                        <Label htmlFor="phoneNumber">Número de Teléfono (opcional)</Label>
+                        <Input
+                          id="phoneNumber"
+                          type="tel"
+                          placeholder="612345678"
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Podrás iniciar sesión con tu teléfono o email</p>
+                      </div>
+                      <div className="grid gap-2">
                         <Label htmlFor="email">Correo Electrónico</Label>
                         <Input
                           id="email"
@@ -359,6 +374,17 @@ export default function SignUpPage() {
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                         />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="phoneNumber2">Número de Teléfono (opcional)</Label>
+                        <Input
+                          id="phoneNumber2"
+                          type="tel"
+                          placeholder="612345678"
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Podrás iniciar sesión con tu teléfono o email</p>
                       </div>
                       <div className="grid gap-2">
                         <Label htmlFor="email2">Correo Electrónico</Label>

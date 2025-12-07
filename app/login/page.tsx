@@ -13,7 +13,7 @@ import { useState } from "react"
 import { Clock } from "lucide-react"
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("")
+  const [emailOrPhone, setEmailOrPhone] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -26,8 +26,26 @@ export default function LoginPage() {
     setError(null)
 
     try {
+      const isPhone = /^[0-9+\-\s()]+$/.test(emailOrPhone.trim())
+      let userEmail = emailOrPhone.trim()
+
+      if (isPhone) {
+        const { data: profileData, error: profileError } = await supabase
+          .from("profiles")
+          .select("email")
+          .eq("phone_number", emailOrPhone.trim())
+          .eq("is_active", true)
+          .single()
+
+        if (profileError || !profileData) {
+          throw new Error("No se encontró ninguna cuenta asociada a este número de teléfono")
+        }
+
+        userEmail = profileData.email
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: userEmail,
         password,
       })
 
@@ -82,14 +100,14 @@ export default function LoginPage() {
               <form onSubmit={handleLogin}>
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="email">Correo Electrónico</Label>
+                    <Label htmlFor="emailOrPhone">Correo Electrónico o Teléfono</Label>
                     <Input
-                      id="email"
-                      type="email"
-                      placeholder="tu@email.com"
+                      id="emailOrPhone"
+                      type="text"
+                      placeholder="tu@email.com o 612345678"
                       required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      value={emailOrPhone}
+                      onChange={(e) => setEmailOrPhone(e.target.value)}
                     />
                   </div>
                   <div className="grid gap-2">

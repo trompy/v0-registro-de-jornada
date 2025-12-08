@@ -15,6 +15,7 @@ interface Holiday {
   name: string
   is_national: boolean
   location: string | null
+  allow_work: boolean
 }
 
 interface HolidaysManagementProps {
@@ -23,35 +24,35 @@ interface HolidaysManagementProps {
 }
 
 const SPANISH_HOLIDAYS_2025 = [
-  { date: "2025-01-01", name: "Año Nuevo" },
-  { date: "2025-01-06", name: "Epifanía del Señor" },
-  { date: "2025-04-18", name: "Viernes Santo" },
-  { date: "2025-05-01", name: "Fiesta del Trabajo" },
-  { date: "2025-08-15", name: "Asunción de la Virgen" },
-  { date: "2025-10-12", name: "Fiesta Nacional de España" },
-  { date: "2025-11-01", name: "Todos los Santos" },
-  { date: "2025-12-06", name: "Día de la Constitución Española" },
-  { date: "2025-12-08", name: "Inmaculada Concepción" },
-  { date: "2025-12-25", name: "Natividad del Señor" },
+  { date: "2025-01-01", name: "Año Nuevo", allow_work: false },
+  { date: "2025-01-06", name: "Epifanía del Señor", allow_work: false },
+  { date: "2025-04-18", name: "Viernes Santo", allow_work: false },
+  { date: "2025-05-01", name: "Fiesta del Trabajo", allow_work: false },
+  { date: "2025-08-15", name: "Asunción de la Virgen", allow_work: false },
+  { date: "2025-10-12", name: "Fiesta Nacional de España", allow_work: false },
+  { date: "2025-11-01", name: "Todos los Santos", allow_work: false },
+  { date: "2025-12-06", name: "Día de la Constitución Española", allow_work: false },
+  { date: "2025-12-08", name: "Inmaculada Concepción", allow_work: false },
+  { date: "2025-12-25", name: "Natividad del Señor", allow_work: false },
 ]
 
 const SPANISH_HOLIDAYS_2026 = [
-  { date: "2026-01-01", name: "Año Nuevo" },
-  { date: "2026-01-06", name: "Epifanía del Señor" },
-  { date: "2026-04-03", name: "Viernes Santo" },
-  { date: "2026-05-01", name: "Fiesta del Trabajo" },
-  { date: "2026-08-15", name: "Asunción de la Virgen" },
-  { date: "2026-10-12", name: "Fiesta Nacional de España" },
-  { date: "2026-11-01", name: "Todos los Santos" },
-  { date: "2026-12-06", name: "Día de la Constitución Española" },
-  { date: "2026-12-08", name: "Inmaculada Concepción" },
-  { date: "2026-12-25", name: "Natividad del Señor" },
+  { date: "2026-01-01", name: "Año Nuevo", allow_work: false },
+  { date: "2026-01-06", name: "Epifanía del Señor", allow_work: false },
+  { date: "2026-04-03", name: "Viernes Santo", allow_work: false },
+  { date: "2026-05-01", name: "Fiesta del Trabajo", allow_work: false },
+  { date: "2026-08-15", name: "Asunción de la Virgen", allow_work: false },
+  { date: "2026-10-12", name: "Fiesta Nacional de España", allow_work: false },
+  { date: "2026-11-01", name: "Todos los Santos", allow_work: false },
+  { date: "2026-12-06", name: "Día de la Constitución Española", allow_work: false },
+  { date: "2026-12-08", name: "Inmaculada Concepción", allow_work: false },
+  { date: "2026-12-25", name: "Natividad del Señor", allow_work: false },
 ]
 
 export function HolidaysManagement({ companyId, userId }: HolidaysManagementProps) {
   const [loading, setLoading] = useState(true)
   const [holidays, setHolidays] = useState<Holiday[]>([])
-  const [newHoliday, setNewHoliday] = useState({ date: "", name: "", location: "" })
+  const [newHoliday, setNewHoliday] = useState({ date: "", name: "", location: "", allow_work: false })
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const supabase = createClient()
@@ -93,6 +94,7 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
         created_by: userId,
         is_national: true,
         location: null,
+        allow_work: h.allow_work,
       }))
 
       const { error } = await supabase.from("holidays").upsert(holidaysToImport, { onConflict: "company_id,date" })
@@ -128,11 +130,12 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
         location: newHoliday.location || null,
         created_by: userId,
         is_national: !newHoliday.location,
+        allow_work: newHoliday.allow_work,
       })
 
       if (error) throw error
 
-      setNewHoliday({ date: "", name: "", location: "" })
+      setNewHoliday({ date: "", name: "", location: "", allow_work: false })
       await loadHolidays()
     } catch (err: any) {
       console.error("[v0] Error añadiendo festivo:", err)
@@ -155,6 +158,18 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
     } catch (err) {
       console.error("[v0] Error eliminando festivo:", err)
       setError("Error al eliminar el festivo")
+    }
+  }
+
+  const handleToggleAllowWork = async (holidayId: string, currentValue: boolean) => {
+    try {
+      const { error } = await supabase.from("holidays").update({ allow_work: !currentValue }).eq("id", holidayId)
+
+      if (error) throw error
+      await loadHolidays()
+    } catch (err) {
+      console.error("[v0] Error actualizando festivo:", err)
+      setError("Error al actualizar el festivo")
     }
   }
 
@@ -185,7 +200,10 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
             <span className="sm:hidden">Importar</span>
           </Button>
         </CardTitle>
-        <CardDescription>Los empleados no recibirán recordatorios de fichaje en días festivos</CardDescription>
+        <CardDescription>
+          Gestiona los días festivos. Por defecto, los empleados no pueden fichar en festivos. Puedes permitir trabajo
+          en festivos específicos sin eliminarlos.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="rounded-lg border p-4 space-y-3">
@@ -227,6 +245,18 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
                 disabled={adding}
               />
             </div>
+            <div className="space-y-1">
+              <Label htmlFor="allow_work" className="text-xs">
+                Permitir trabajo
+              </Label>
+              <input
+                id="allow_work"
+                type="checkbox"
+                checked={newHoliday.allow_work}
+                onChange={(e) => setNewHoliday({ ...newHoliday, allow_work: e.target.checked })}
+                disabled={adding}
+              />
+            </div>
           </div>
           <Button onClick={handleAdd} disabled={adding} size="sm" className="w-full">
             <Plus className="h-4 w-4 mr-2" />
@@ -249,11 +279,16 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {holidays.map((holiday) => (
                 <div key={holiday.id} className="flex items-center justify-between rounded-lg border p-3 bg-background">
-                  <div>
+                  <div className="flex-1">
                     <p className="font-medium text-sm">
                       {holiday.name}
                       {holiday.location && (
                         <span className="text-xs text-muted-foreground ml-2">({holiday.location})</span>
+                      )}
+                      {holiday.allow_work && (
+                        <span className="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">
+                          Trabajo permitido
+                        </span>
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -267,14 +302,24 @@ export function HolidaysManagement({ companyId, userId }: HolidaysManagementProp
                         : "Fecha inválida"}
                     </p>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete(holiday.id)}
-                    className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleToggleAllowWork(holiday.id, holiday.allow_work)}
+                      className={holiday.allow_work ? "border-green-300 text-green-700" : ""}
+                    >
+                      {holiday.allow_work ? "Bloquear trabajo" : "Permitir trabajo"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDelete(holiday.id)}
+                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

@@ -26,6 +26,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [workCenter, setWorkCenter] = useState<any>(null)
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [isVerifyingLocation, setIsVerifyingLocation] = useState(false)
+  const [todayHoliday, setTodayHoliday] = useState<{ name: string; allowWork: boolean } | null>(null)
 
   const SCHEDULE_TOLERANCE_MINUTES = 60
 
@@ -211,6 +212,21 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       setWorkCenter(nearestCenter)
 
+      const { data: profile } = await createClient().from("profiles").select("company_id").eq("id", userId).single()
+      if (profile?.company_id) {
+        const holidayInfo = await checkIfHolidayToday(profile.company_id)
+        setTodayHoliday(holidayInfo)
+
+        if (holidayInfo && !holidayInfo.allowWork) {
+          setValidationStatus({
+            distance: false,
+            schedule: false,
+            message: `Hoy es festivo: ${holidayInfo.name}. No se puede fichar. Contacta con tu administrador si necesitas trabajar.`,
+          })
+          return
+        }
+      }
+
       const isWithinDistance = nearestCenter.distance <= nearestCenter.max_distance_meters
 
       const now = new Date()
@@ -248,10 +264,11 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           message: `Fuera del horario de ${nearestCenter.name}. Hora actual: ${currentTimeStr}. Horario: ${scheduleMsg}`,
         })
       } else {
+        const holidayMsg = todayHoliday?.allowWork ? ` (Festivo: ${todayHoliday.name} - Trabajo permitido)` : ""
         setValidationStatus({
           distance: true,
           schedule: true,
-          message: `Puedes fichar en ${nearestCenter.name}. Estás a ${Math.round(nearestCenter.distance)}m del centro`,
+          message: `Puedes fichar en ${nearestCenter.name}. Estás a ${Math.round(nearestCenter.distance)}m del centro${holidayMsg}`,
         })
       }
     } catch (error) {
@@ -385,6 +402,15 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         return
       }
 
+      const holidayInfo = await checkIfHolidayToday(profile.company_id)
+      if (holidayInfo && !holidayInfo.allowWork) {
+        toast.error("No puedes fichar en día festivo", {
+          description: `Hoy es festivo: ${holidayInfo.name}. Contacta con tu administrador si necesitas trabajar.`,
+        })
+        setLoading(false)
+        return
+      }
+
       const now = new Date()
       const currentHour = now.getHours().toString().padStart(2, "0")
       const currentMinute = now.getMinutes().toString().padStart(2, "0")
@@ -430,10 +456,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       if (error) throw error
 
-      // await notifyAdmins("clock_in")
-
+      const holidayMsg = holidayInfo?.allowWork ? ` (festivo: ${holidayInfo.name})` : ""
       toast.success("Entrada fichada correctamente", {
-        description: `Fichado en ${nearestCenter.name}`,
+        description: `Fichado en ${nearestCenter.name}${holidayMsg}`,
       })
       onClockChange()
     } catch (error: any) {
@@ -481,8 +506,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       if (error) throw error
 
-      // await notifyAdmins("clock_out")
-
       toast.success("Salida fichada correctamente", {
         description: calculatedHours ? `Tiempo trabajado: ${calculatedHours.toFixed(2)}h` : undefined,
       })
@@ -517,6 +540,23 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       month: "long",
       day: "numeric",
     })
+  }
+
+  const checkIfHolidayToday = async (companyId: string): Promise<{ name: string; allowWork: boolean } | null> => {
+    const supabase = createClient()
+    const today = new Date().toISOString().split("T")[0] // YYYY-MM-DD format
+
+    const { data: holiday } = await supabase
+      .from("holidays")
+      .select("name, allow_work")
+      .eq("company_id", companyId)
+      .eq("date", today)
+      .maybeSingle()
+
+    if (holiday) {
+      return { name: holiday.name, allowWork: holiday.allow_work || false }
+    }
+    return null
   }
 
   return (

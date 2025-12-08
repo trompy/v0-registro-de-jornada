@@ -11,6 +11,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Clock } from "lucide-react"
+import { isPhoneNumber, normalizePhoneNumber } from "@/lib/phone-utils"
 
 export default function LoginPage() {
   const [emailOrPhone, setEmailOrPhone] = useState("")
@@ -26,18 +27,51 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      const isPhone = /^[0-9+\-\s()]+$/.test(emailOrPhone.trim())
-      let userEmail = emailOrPhone.trim()
+      const inputValue = emailOrPhone.trim()
+      const isPhone = isPhoneNumber(inputValue)
+      let userEmail = inputValue
 
       if (isPhone) {
-        const { data: profileData, error: profileError } = await supabase
-          .from("profiles")
-          .select("email")
-          .eq("phone_number", emailOrPhone.trim())
-          .eq("is_active", true)
-          .single()
+        const normalizedInput = normalizePhoneNumber(inputValue)
 
-        if (profileError || !profileData) {
+        // Buscar por coincidencia exacta primero
+        let { data: profileData, error: profileError } = await supabase
+          .from("profiles")
+          .select("email, phone_number")
+          .eq("phone_number", inputValue)
+          .eq("is_active", true)
+          .maybeSingle()
+
+        // Si no encuentra por coincidencia exacta, buscar todos los perfiles y comparar
+        if (!profileData) {
+          const { data: allProfiles, error: allError } = await supabase
+            .from("profiles")
+            .select("email, phone_number")
+            .not("phone_number", "is", null)
+            .eq("is_active", true)
+
+          if (allError) throw allError
+
+          // Buscar coincidencia flexible (con o sin prefijo)
+          profileData =
+            allProfiles?.find((profile) => {
+              if (!profile.phone_number) return false
+              const storedNormalized = normalizePhoneNumber(profile.phone_number)
+
+              // Coincidencia exacta
+              if (storedNormalized === normalizedInput) return true
+
+              // El input sin prefijo coincide con el final del número almacenado
+              // Ej: almacenado: +34612345678, input: 612345678
+              if (storedNormalized.endsWith(normalizedInput) && normalizedInput.length >= 9) {
+                return true
+              }
+
+              return false
+            }) || null
+        }
+
+        if (!profileData) {
           throw new Error("No se encontró ninguna cuenta asociada a este número de teléfono")
         }
 

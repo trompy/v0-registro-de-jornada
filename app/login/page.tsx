@@ -26,6 +26,11 @@ export default function LoginPage() {
     setIsLoading(true)
     setError(null)
 
+    const loginTimeout = setTimeout(() => {
+      setIsLoading(false)
+      setError("La conexión está tardando demasiado. Verifica tu conexión a internet e intenta de nuevo.")
+    }, 30000)
+
     try {
       const inputValue = emailOrPhone.trim()
       const isPhone = isPhoneNumber(inputValue)
@@ -34,27 +39,37 @@ export default function LoginPage() {
       if (isPhone) {
         const normalizedInput = normalizePhoneNumber(inputValue)
 
+        const profileTimeout = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("Timeout al buscar perfil")), 10000),
+        )
+
         // Buscar por coincidencia exacta primero
-        let { data: profileData, error: profileError } = await supabase
-          .from("profiles")
-          .select("email, phone_number")
-          .eq("phone_number", inputValue)
-          .eq("is_active", true)
-          .maybeSingle()
+        let { data: profileData, error: profileError } = (await Promise.race([
+          supabase
+            .from("profiles")
+            .select("email, phone_number")
+            .eq("phone_number", inputValue)
+            .eq("is_active", true)
+            .maybeSingle(),
+          profileTimeout,
+        ])) as any
 
         // Si no encuentra por coincidencia exacta, buscar todos los perfiles y comparar
         if (!profileData) {
-          const { data: allProfiles, error: allError } = await supabase
-            .from("profiles")
-            .select("email, phone_number")
-            .not("phone_number", "is", null)
-            .eq("is_active", true)
+          const { data: allProfiles, error: allError } = (await Promise.race([
+            supabase
+              .from("profiles")
+              .select("email, phone_number")
+              .not("phone_number", "is", null)
+              .eq("is_active", true),
+            profileTimeout,
+          ])) as any
 
           if (allError) throw allError
 
           // Buscar coincidencia flexible (con o sin prefijo)
           profileData =
-            allProfiles?.find((profile) => {
+            allProfiles?.find((profile: any) => {
               if (!profile.phone_number) return false
               const storedNormalized = normalizePhoneNumber(profile.phone_number)
 
@@ -96,6 +111,8 @@ export default function LoginPage() {
         throw new Error("Perfil no encontrado. Contacta al administrador.")
       }
 
+      clearTimeout(loginTimeout)
+
       if (profile.company_id) {
         localStorage.setItem("selectedCompanyId", profile.company_id)
       }
@@ -106,6 +123,7 @@ export default function LoginPage() {
         router.push("/employee")
       }
     } catch (error: unknown) {
+      clearTimeout(loginTimeout)
       console.error("[v0] Login error:", error)
       setError(error instanceof Error ? error.message : "Error al iniciar sesión")
     } finally {

@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Paleta de colores más vibrante y moderna */
+  --background: rgb(248, 250, 252);
+  --foreground: rgb(15, 23, 41);
+  --card: rgb(255, 255, 255);
+  --card-foreground: hsl(222 47% 11%);
+  --popover: rgb(255, 255, 255);
+  --popover-foreground: hsl(222 47% 11%);
+  --primary: rgb(60, 131, 246);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: rgb(33, 213, 237);
+  --secondary-foreground: hsl(0 0% 100%);
+  --muted: rgb(241, 245, 249);
+  --muted-foreground: hsl(215 16% 47%);
+  --accent: rgb(124, 59, 237);
+  --accent-foreground: hsl(0 0% 100%);
+  --destructive: rgb(239, 67, 67);
+  --destructive-foreground: hsl(0 0% 100%);
+  --success: rgb(22, 162, 73);
+  --success-foreground: hsl(0 0% 100%);
+  --warning: rgb(245, 159, 10);
+  --warning-foreground: hsl(0 0% 100%);
+  --info: rgb(13, 162, 231);
+  --info-foreground: hsl(0 0% 100%);
+  --border: rgb(225, 231, 239);
+  --input: rgb(225, 231, 239);
+  --ring: rgb(60, 131, 246);
+  --chart-1: rgb(60, 131, 246);
+  --chart-2: rgb(33, 213, 237);
+  --chart-3: rgb(124, 59, 237);
+  --chart-4: rgb(22, 162, 73);
+  --chart-5: rgb(245, 159, 10);
+  --radius: 1.625rem;
+  --sidebar: rgb(60, 131, 246);
+  --sidebar-foreground: hsl(0 0% 100%);
+  --sidebar-primary: hsl(0 0% 100%);
+  --sidebar-primary-foreground: hsl(217 91% 60%);
+  --sidebar-accent: hsl(217 91% 65%);
+  --sidebar-accent-foreground: hsl(0 0% 100%);
+  --sidebar-border: hsl(217 91% 55%);
+  --sidebar-ring: hsl(0 0% 100%);
+}
+
+.dark {
+  /* Modo oscuro con colores vibrantes */
+  --background: hsl(222 47% 11%);
+  --foreground: hsl(210 40% 98%);
+  --card: hsl(222 47% 15%);
+  --card-foreground: hsl(210 40% 98%);
+  --popover: hsl(222 47% 15%);
+  --popover-foreground: hsl(210 40% 98%);
+  --primary: hsl(217 91% 60%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(187 85% 53%);
+  --secondary-foreground: hsl(222 47% 11%);
+  --muted: hsl(217 33% 17%);
+  --muted-foreground: hsl(215 20% 65%);
+  --accent: hsl(262 83% 58%);
+  --accent-foreground: hsl(0 0% 100%);
+  --destructive: hsl(0 84% 60%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --success: hsl(142 76% 36%);
+  --success-foreground: hsl(0 0% 100%);
+  --warning: hsl(38 92% 50%);
+  --warning-foreground: hsl(222 47% 11%);
+  --info: hsl(199 89% 48%);
+  --info-foreground: hsl(0 0% 100%);
+  --border: hsl(217 33% 17%);
+  --input: hsl(217 33% 17%);
+  --ring: hsl(217 91% 60%);
+  --chart-1: hsl(217 91% 60%);
+  --chart-2: hsl(187 85% 53%);
+  --chart-3: hsl(262 83% 58%);
+  --chart-4: hsl(142 76% 36%);
+  --chart-5: hsl(38 92% 50%);
+  --sidebar: hsl(222 47% 15%);
+  --sidebar-foreground: hsl(210 40% 98%);
+  --sidebar-primary: hsl(217 91% 60%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(217 33% 17%);
+  --sidebar-accent-foreground: hsl(210 40% 98%);
+  --sidebar-border: hsl(217 33% 17%);
+  --sidebar-ring: hsl(217 91% 60%);
+}
+
+@theme inline {
+  /* optional: --font-sans, --font-serif, --font-mono if they are applied in the layout.tsx */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  /* Agregando nuevos colores de estado */
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* Estilos para mejorar visualización en móvil */
+  html,
+  body {
+    overflow-x: hidden;
+    width: 100%;
+    position: relative;
+  }
+
+  /* Prevenir zoom en inputs en iOS */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Mejorar área táctil en móvil */
+  @media (max-width: 768px) {
+    button,
+    a {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+}

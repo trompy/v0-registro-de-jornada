@@ -1,0 +1,443 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Clock, MapPin, Calendar, Search, Filter, Download, FileSpreadsheet, FileText, Sheet } from "lucide-react"
+import { exportToExcel, exportToPDF, exportToExcelXML } from "@/lib/export-utils"
+
+interface TimeRecord {
+  id: string
+  user_id: string
+  clock_in_time: string
+  clock_in_address: string | null
+  clock_out_time: string | null
+  clock_out_address: string | null
+  calculated_hours: number | null
+  total_hours: number | null
+  scheduled_shift_start: string | null
+  scheduled_shift_end: string | null
+  shift_type: string | null
+  profiles: {
+    full_name: string
+    email: string
+  }
+  work_centers?: {
+    id: string
+    name: string
+    max_daily_hours: number
+    morning_start: string | null
+    morning_end: string | null
+    afternoon_start: string | null
+    afternoon_end: string | null
+    shift_type: string | null
+  } | null
+}
+
+interface Employee {
+  id: string
+  full_name: string
+}
+
+interface TimeRecordsTabProps {
+  records: TimeRecord[]
+  employees: Employee[]
+}
+
+export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
+  const [searchTerm, setSearchTerm] = useState("")
+  const [selectedEmployee, setSelectedEmployee] = useState<string>("all")
+  const [dateFrom, setDateFrom] = useState("")
+  const [dateTo, setDateTo] = useState("")
+  const [isExporting, setIsExporting] = useState(false)
+
+  const formatLocalDate = (dateString: string) => {
+    const date = new Date(dateString)
+    return date.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" })
+  }
+
+  const formatLocalTime = (dateString: string) => {
+    const date = new Date(dateString)
+    return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+  }
+
+  const formatHours = (hours: number | null) => {
+    if (!hours || hours === 0) return "En curso"
+    const h = Math.floor(hours)
+    const m = Math.round((hours - h) * 60)
+    
+    // Si es menos de 1 hora, mostrar solo minutos
+    if (h === 0) {
+      return m > 0 ? `${m} min` : "0 min"
+    }
+    
+    // Si hay horas y minutos
+    if (m > 0) {
+      return `${h} h ${m} min`
+    }
+    
+    // Solo horas
+    return `${h} h`
+  }
+
+  const filteredRecords = records.filter((record) => {
+    // Filter by employee
+    if (selectedEmployee !== "all" && record.user_id !== selectedEmployee) {
+      return false
+    }
+
+    // Filter by search term (name or email)
+    if (searchTerm) {
+      const searchLower = searchTerm.toLowerCase()
+      const matchesName = record.profiles.full_name.toLowerCase().includes(searchLower)
+      const matchesEmail = record.profiles.email.toLowerCase().includes(searchLower)
+      if (!matchesName && !matchesEmail) {
+        return false
+      }
+    }
+
+    // Filter by date range
+    if (dateFrom) {
+      const recordDate = new Date(record.clock_in_time)
+      const fromDate = new Date(dateFrom)
+      if (recordDate < fromDate) {
+        return false
+      }
+    }
+
+    if (dateTo) {
+      const recordDate = new Date(record.clock_in_time)
+      const toDate = new Date(dateTo)
+      toDate.setHours(23, 59, 59, 999)
+      if (recordDate > toDate) {
+        return false
+      }
+    }
+
+    return true
+  })
+
+  const totalHours = filteredRecords.reduce((sum, record) => {
+    const hours = record.calculated_hours || record.total_hours || 0
+    return sum + hours
+  }, 0)
+
+  const handleExportExcel = async () => {
+    if (filteredRecords.length === 0) {
+      alert("No hay registros para exportar")
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      console.log("[v0] Iniciando exportación Excel...")
+      await exportToExcel(filteredRecords)
+      console.log("[v0] Exportación Excel completada")
+      alert(
+        `✓ Excel exportado exitosamente\n\nArchivo: registros_${new Date().toISOString().split("T")[0]}.csv\n\nBusca el archivo en tu carpeta de Descargas`,
+      )
+    } catch (error) {
+      console.error("[v0] Error exporting to Excel:", error)
+      alert(`✗ Error al exportar Excel:\n${error instanceof Error ? error.message : "Error desconocido"}`)
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleExportPDF = async () => {
+    if (filteredRecords.length === 0) {
+      alert("No hay registros para exportar")
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      console.log("[v0] Iniciando exportación PDF...")
+      await exportToPDF(filteredRecords)
+      console.log("[v0] Exportación PDF completada")
+      alert(
+        `✓ PDF exportado exitosamente\n\nArchivo: registros_${new Date().toISOString().split("T")[0]}.pdf\n\nBusca el archivo en tu carpeta de Descargas`,
+      )
+    } catch (error) {
+      console.error("[v0] Error exporting to PDF:", error)
+      alert(`✗ Error al exportar PDF:\n${error instanceof Error ? error.message : "Error desconocido"}`)
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleExportMonthlyTimesheet = async () => {
+    if (filteredRecords.length === 0) {
+      alert("No hay registros para exportar")
+      return
+    }
+
+    if (selectedEmployee === "all") {
+      alert("Por favor selecciona un empleado específico para exportar su hoja de jornada")
+      return
+    }
+
+    const employee = employees.find((e) => e.id === selectedEmployee)
+    if (!employee) {
+      alert("Empleado no encontrado")
+      return
+    }
+
+    const firstRecord = filteredRecords[0]
+    const date = new Date(firstRecord.clock_in_time)
+    const month = String(date.getMonth() + 1).padStart(2, "0")
+    const year = String(date.getFullYear())
+
+    setIsExporting(true)
+    try {
+      await exportToExcelXML(filteredRecords, employee.full_name, "NOMBRE DE LA EMPRESA", "CIF-EMPRESA", month, year)
+
+      alert(
+        `✓ Hoja de jornada exportada exitosamente\n\n` +
+          `Archivo: hoja_jornada_${employee.full_name}_${month}_${year}.xls\n` +
+          `Formato: Excel 2003 XML (.xls)\n\n` +
+          `Busca el archivo en tu carpeta de Descargas`,
+      )
+    } catch (error) {
+      console.error("Error al exportar:", error)
+      alert(`✗ Error al exportar hoja de jornada:\n${error instanceof Error ? error.message : "Error desconocido"}`)
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const getShiftTime = (record: TimeRecord, isClockIn: boolean) => {
+    if (record.scheduled_shift_start && record.scheduled_shift_end) {
+      // Si el registro tiene horarios guardados, usarlos
+      if (isClockIn) {
+        return record.scheduled_shift_start.slice(0, 5) // HH:MM
+      } else {
+        if (!record.clock_out_time) return "En curso"
+        return record.scheduled_shift_end.slice(0, 5)
+      }
+    }
+
+    // Fallback: si no hay horarios guardados, mostrar hora real
+    return isClockIn
+      ? formatLocalTime(record.clock_in_time)
+      : record.clock_out_time
+        ? formatLocalTime(record.clock_out_time)
+        : "En curso"
+  }
+
+  useEffect(() => {}, [records.length, employees.length, selectedEmployee, filteredRecords.length, isExporting])
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Filter className="h-5 w-5 text-green-600" />
+                Filtros
+              </CardTitle>
+              <CardDescription>Filtra los registros por empleado, fecha o búsqueda</CardDescription>
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <div className="flex gap-2">
+                <Button
+                  disabled={isExporting || filteredRecords.length === 0 || selectedEmployee === "all"}
+                  onClick={handleExportMonthlyTimesheet}
+                  className="bg-green-600 hover:bg-green-700 text-white font-semibold"
+                  size="lg"
+                >
+                  <Sheet className="mr-2 h-5 w-5" />
+                  {isExporting ? "Exportando..." : "📊 Hoja de Jornada (Excel)"}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      disabled={isExporting || filteredRecords.length === 0}
+                      variant="outline"
+                      className="border-orange-600 text-orange-600 hover:bg-orange-50 bg-transparent"
+                      size="lg"
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      Otros formatos
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={handleExportExcel}>
+                      <FileSpreadsheet className="mr-2 h-4 w-4" />
+                      Lista Simple (CSV)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={handleExportPDF}>
+                      <FileText className="mr-2 h-4 w-4" />
+                      Exportar a PDF
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              {selectedEmployee === "all" && (
+                <div className="bg-orange-50 border border-orange-200 rounded-md px-3 py-2 max-w-md">
+                  <p className="text-sm text-orange-700 font-medium flex items-center gap-2">
+                    <span className="text-lg">⚠️</span>
+                    <span>
+                      Para exportar la hoja de jornada, selecciona un empleado específico en el filtro "Empleado"
+                    </span>
+                  </p>
+                </div>
+              )}
+              {filteredRecords.length === 0 && selectedEmployee !== "all" && (
+                <div className="bg-red-50 border border-red-200 rounded-md px-3 py-2 max-w-md">
+                  <p className="text-sm text-red-700 font-medium flex items-center gap-2">
+                    <span className="text-lg">❌</span>
+                    <span>No hay registros para el empleado seleccionado con los filtros aplicados</span>
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2">
+              <Label htmlFor="search">Buscar</Label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="search"
+                  placeholder="Nombre o email..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="employee" className="text-base font-semibold">
+                Empleado {selectedEmployee === "all" && <span className="text-orange-600">*</span>}
+              </Label>
+              <Select value={selectedEmployee} onValueChange={setSelectedEmployee}>
+                <SelectTrigger className={selectedEmployee === "all" ? "border-orange-300 border-2" : ""}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los empleados</SelectItem>
+                  {employees.map((employee) => (
+                    <SelectItem key={employee.id} value={employee.id}>
+                      {employee.full_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="dateFrom">Desde</Label>
+              <Input id="dateFrom" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="dateTo">Hasta</Label>
+              <Input id="dateTo" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Summary */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardDescription>Total Registros</CardDescription>
+            <CardTitle className="text-3xl">{filteredRecords.length}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardDescription>Horas Totales</CardDescription>
+            <CardTitle className="text-3xl">{formatHours(totalHours)}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardDescription>En Curso</CardDescription>
+            <CardTitle className="text-3xl">{filteredRecords.filter((r) => !r.clock_out_time).length}</CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      {/* Records List */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="h-5 w-5 text-green-600" />
+            Registros de Tiempo
+          </CardTitle>
+          <CardDescription>Todos los fichajes del sistema</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {filteredRecords.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              No se encontraron registros con los filtros aplicados
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredRecords.map((record) => (
+                <div key={record.id} className="rounded-lg border bg-card p-4 transition-colors hover:bg-accent/50">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <div className="font-semibold">{record.profiles.full_name}</div>
+                        <span className="text-xs text-muted-foreground">{record.profiles.email}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        {formatLocalDate(record.clock_in_time)}
+                      </div>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <div className="text-xs font-medium text-muted-foreground">Entrada</div>
+                          <div className="font-mono text-sm font-semibold text-green-600">
+                            {getShiftTime(record, true)}
+                          </div>
+                          {record.clock_in_address && (
+                            <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                              <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />
+                              <span className="line-clamp-2">{record.clock_in_address}</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          <div className="text-xs font-medium text-muted-foreground">Salida</div>
+                          <div className="font-mono text-sm font-semibold text-orange-600">
+                            {getShiftTime(record, false)}
+                          </div>
+                          {record.clock_out_address && (
+                            <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                              <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />
+                              <span className="line-clamp-2">{record.clock_out_address}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="ml-4 flex flex-col items-end gap-1">
+                      <Clock className="h-5 w-5 text-muted-foreground" />
+                      <div className="font-mono text-lg font-bold">
+                        {formatHours(record.calculated_hours || record.total_hours)}
+                      </div>
+                      {record.work_centers && (
+                        <div className="text-xs text-muted-foreground">{record.work_centers.name}</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

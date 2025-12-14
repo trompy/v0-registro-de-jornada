@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "sonner"
 import "./globals.css"
 import { ConditionalCompanyProvider } from "@/components/conditional-company-provider"
+import { Capacitor } from "@capacitor/core"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
@@ -26,6 +27,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const isNative = typeof window !== "undefined" && Capacitor.isNativePlatform()
+
   return (
     <html lang="es">
       <head>
@@ -33,7 +36,7 @@ export default function RootLayout({
       </head>
       <body className={`font-sans antialiased`}>
         <ConditionalCompanyProvider>{children}</ConditionalCompanyProvider>
-        <Analytics />
+        {!isNative && <Analytics />}
         <Toaster richColors closeButton position="top-center" />
       </body>
     </html>

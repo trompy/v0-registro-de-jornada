@@ -9,5 +9,5 @@ La app se queda en "Cargando..." porque los archivos web no están en la APK.
 
 Desde la raíz del proyecto (`C:\proyectos\registro-jornada`):
 
-```powershell
+\`\`\`powershell
 npm run build

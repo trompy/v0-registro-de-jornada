@@ -1,5 +1,4 @@
 apply plugin: 'com.android.application'
-apply from: 'capacitor.build.gradle'
 
 android {
     namespace "com.baadudox.registrojornada"
@@ -12,31 +11,17 @@ android {
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
-    signingConfigs {
-        release {
-            storeFile file('registrojornada.keystore')
-            storePassword 'registrojornada123'
-            keyAlias 'registrojornada'
-            keyPassword 'registrojornada123'
-        }
-    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
         }
     }
     
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging = true
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets']
         }
-    }
-    
-    aaptOptions {
-        noCompress 'js', 'json', 'woff', 'woff2', 'css', 'html', 'txt'
-        ignoreAssetsPattern '!.svn:!.git:.*:!CVS:!thumbs.db:!picasa.ini:!*.scc:*~'
     }
     
     compileOptions {
@@ -57,6 +42,7 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     
     implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
     
     // Firebase dependencies
     implementation platform('com.google.firebase:firebase-bom:32.7.0')
@@ -69,6 +55,7 @@ dependencies {
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
 
+apply from: '../capacitor-cordova-android-plugins/cordova.variables.gradle'
 configurations.implementation {
     exclude group: 'org.apache.httpcomponents'
     exclude group: 'org.json', module: 'json'

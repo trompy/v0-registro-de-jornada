@@ -20,7 +20,6 @@ import android.os.PowerManager;
 import android.os.Vibrator;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
-import com.baadudox.registrojornada.MainActivity;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;

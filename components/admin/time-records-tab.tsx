@@ -66,22 +66,10 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
   }
 
   const formatHours = (hours: number | null) => {
-    if (!hours || hours === 0) return "En curso"
+    if (!hours) return "En curso"
     const h = Math.floor(hours)
     const m = Math.round((hours - h) * 60)
-    
-    // Si es menos de 1 hora, mostrar solo minutos
-    if (h === 0) {
-      return m > 0 ? `${m} min` : "0 min"
-    }
-    
-    // Si hay horas y minutos
-    if (m > 0) {
-      return `${h} h ${m} min`
-    }
-    
-    // Solo horas
-    return `${h} h`
+    return `${h}h ${m}m`
   }
 
   const filteredRecords = records.filter((record) => {

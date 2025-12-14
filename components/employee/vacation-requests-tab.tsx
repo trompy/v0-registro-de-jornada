@@ -40,39 +40,14 @@ export function VacationRequestsTab({ userId, profile }: VacationRequestsTabProp
   const [showForm, setShowForm] = useState(false)
   const [selectedDates, setSelectedDates] = useState<string[]>([])
   const [reason, setReason] = useState("")
-  const [holidays, setHolidays] = useState<string[]>([])
 
   const vacationDaysPerYear = profile?.vacation_days_per_year || 24
   const vacationDaysUsed = profile?.vacation_days_used || 0
   const vacationDaysAvailable = vacationDaysPerYear - vacationDaysUsed
-  const companyId = profile?.company_id
 
   useEffect(() => {
     loadRequests()
-    if (companyId) {
-      loadHolidays()
-    }
-  }, [userId, companyId])
-
-  const loadHolidays = async () => {
-    if (!companyId) return
-    try {
-      const { data, error } = await supabase
-        .from("holidays")
-        .select("date")
-        .eq("company_id", companyId)
-
-      if (error) {
-        console.error("[v0] Error cargando festivos:", error)
-        return
-      }
-
-      const holidayDates = (data || []).map((h) => h.date)
-      setHolidays(holidayDates)
-    } catch (error) {
-      console.error("[v0] Error cargando festivos:", error)
-    }
-  }
+  }, [userId])
 
   const loadRequests = async () => {
     try {
@@ -259,8 +234,7 @@ export function VacationRequestsTab({ userId, profile }: VacationRequestsTabProp
         selectedDates={selectedDates}
         onDateSelect={setSelectedDates}
         readOnly={false}
-        holidays={holidays}
-        companyId={companyId}
+        companyId={profile?.company_id}
       />
 
       {/* Formulario de nueva solicitud */}

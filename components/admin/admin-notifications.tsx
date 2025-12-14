@@ -5,9 +5,7 @@ import { createClient } from "../../lib/supabase/client"
 import { Bell, BellOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
-import { Capacitor } from "@capacitor/core"
-import { fcmNative } from "@/lib/fcm-native"
-import { requestFCMToken, saveFCMToken } from "@/lib/fcm-utils"
+import { useCompany } from "@/lib/company-context"
 
 // Funciones de notificación inline para evitar problemas de imports
 async function showAdminNotification(title: string, body: string) {
@@ -98,68 +96,13 @@ interface AdminNotificationsProps {
 export function AdminNotifications({ userId }: AdminNotificationsProps) {
   const [isEnabled, setIsEnabled] = useState(true)
   const [lastNotificationTime, setLastNotificationTime] = useState<number>(0)
+  const { selectedCompanyId } = useCompany()
   const supabase = createClient()
 
-  // Inicializar FCM automáticamente cuando el admin abre el panel
   useEffect(() => {
-    const initializeFCM = async () => {
-      try {
-        console.log("[v0] Admin panel: Inicializando FCM...")
-        
-        if (Capacitor.isNativePlatform()) {
-          // Android: Inicializar FCM nativo
-          await fcmNative.initialize()
-          
-          // Intentar guardar token pendiente si existe
-          await fcmNative.retryPendingToken()
-          
-          // Verificar permisos y registrar si ya están concedidos
-          try {
-            const { PushNotifications } = await import("@capacitor/push-notifications")
-            const permStatus = await PushNotifications.checkPermissions()
-            
-            if (permStatus.receive === 'granted') {
-              console.log("[v0] Admin panel: Permisos concedidos, registrando token FCM...")
-              await PushNotifications.register()
-            } else {
-              console.log("[v0] Admin panel: Permisos no concedidos aún")
-            }
-          } catch (e) {
-            console.error("[v0] Admin panel: Error verificando permisos FCM:", e)
-          }
-        } else {
-          // Web: Inicializar FCM web
-          try {
-            const token = await requestFCMToken()
-            if (token) {
-              // Obtener company_id del usuario
-              const { data: profile } = await supabase
-                .from("profiles")
-                .select("company_id")
-                .eq("id", userId)
-                .single()
-              
-              if (profile?.company_id) {
-                await saveFCMToken(userId, profile.company_id, token)
-                console.log("[v0] Admin panel: Token FCM web guardado")
-              }
-            }
-          } catch (e) {
-            console.error("[v0] Admin panel: Error inicializando FCM web:", e)
-          }
-        }
-      } catch (error) {
-        console.error("[v0] Admin panel: Error inicializando FCM:", error)
-      }
-    }
+    if (!isEnabled || !selectedCompanyId) return
 
-    initializeFCM()
-  }, [userId, supabase])
-
-  useEffect(() => {
-    if (!isEnabled) return
-
-    console.log("[v0] Iniciando suscripción a notificaciones de admin")
+    console.log("[v0] Iniciando suscripción a notificaciones de admin para empresa:", selectedCompanyId)
 
     const updateSessionActivity = async () => {
       if (typeof window !== "undefined" && (window as any).__updateSessionActivity) {
@@ -167,7 +110,6 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       }
     }
 
-    // Suscribirse a cambios en time_records
     const channel = supabase
       .channel("admin-notifications")
       .on(
@@ -176,13 +118,13 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
           event: "*",
           schema: "public",
           table: "time_records",
+          filter: `company_id=eq.${selectedCompanyId}`,
         },
         async (payload) => {
           console.log("[v0] Cambio detectado en time_records:", payload)
 
           await updateSessionActivity()
 
-          // Evitar notificaciones duplicadas (debounce de 2 segundos)
           const now = Date.now()
           if (now - lastNotificationTime < 2000) {
             console.log("[v0] Notificación ignorada (debounce)")
@@ -191,11 +133,9 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
           setLastNotificationTime(now)
 
           try {
-            // Obtener información del empleado
             const recordData = payload.new as any
             if (!recordData || !recordData.user_id) return
 
-            // No notificar si el admin es quien fichó
             if (recordData.user_id === userId) {
               console.log("[v0] No notificar, el admin fichó")
               return
@@ -217,7 +157,6 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
             const centerName = centerData?.name || "un centro"
 
             if (payload.eventType === "INSERT") {
-              // Fichaje de entrada
               const time = new Date(recordData.clock_in_time).toLocaleTimeString("es-ES", {
                 hour: "2-digit",
                 minute: "2-digit",
@@ -227,7 +166,6 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
                 `${employeeName} ha fichado entrada en ${centerName} a las ${time}`,
               )
             } else if (payload.eventType === "UPDATE" && recordData.clock_out_time) {
-              // Fichaje de salida
               const time = new Date(recordData.clock_out_time).toLocaleTimeString("es-ES", {
                 hour: "2-digit",
                 minute: "2-digit",
@@ -243,15 +181,18 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
           }
         },
       )
-      .subscribe()
+      .subscribe((status) => {
+        console.log("[v0] Estado de suscripción de notificaciones admin:", status)
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("[v0] ❌ Error en suscripción de notificaciones. Verifica RLS y Realtime.")
+        }
+      })
 
-    // Solicitar permisos de notificación
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission().then((permission) => {
         console.log("[v0] Permiso de notificación:", permission)
       })
     }
-    // Solicitar permisos de notificaciones nativas
     ;(async () => {
       try {
         const { LocalNotifications } = await import("@capacitor/local-notifications")
@@ -268,7 +209,7 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       console.log("[v0] Desuscribiendo de notificaciones de admin")
       supabase.removeChannel(channel)
     }
-  }, [isEnabled, userId, lastNotificationTime])
+  }, [isEnabled, userId, lastNotificationTime, selectedCompanyId])
 
   return (
     <Button

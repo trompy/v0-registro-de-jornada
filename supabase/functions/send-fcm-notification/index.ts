@@ -1,218 +1,212 @@
+// Edge Function para enviar notificaciones de fichaje
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { Deno } from "https://deno.land/std@0.168.0/node/global.ts"
 
-const FIREBASE_PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID")
-const FIREBASE_CLIENT_EMAIL = Deno.env.get("FIREBASE_CLIENT_EMAIL")
-const FIREBASE_PRIVATE_KEY = Deno.env.get("FIREBASE_PRIVATE_KEY")
-
-interface NotificationPayload {
-  userIds?: string[]
-  companyId?: string
-  title: string
-  body: string
-  data?: Record<string, string>
-}
-
-async function getAccessToken(): Promise<string> {
-  const jwtHeader = btoa(JSON.stringify({ alg: "RS256", typ: "JWT" }))
-  const now = Math.floor(Date.now() / 1000)
-  const jwtClaimSet = btoa(
-    JSON.stringify({
-      iss: FIREBASE_CLIENT_EMAIL,
-      scope: "https://www.googleapis.com/auth/firebase.messaging",
-      aud: "https://oauth2.googleapis.com/token",
-      exp: now + 3600,
-      iat: now,
-    }),
-  )
-
-  // Manejo robusto del private key
-  let privateKey = FIREBASE_PRIVATE_KEY
-  if (!privateKey) {
-    console.error("[FCM] ERROR: FIREBASE_PRIVATE_KEY no está configurada")
-    throw new Error("FIREBASE_PRIVATE_KEY no configurada")
-  }
-  
-  // Detectar y convertir caracteres \n literales
-  // Primero reemplazar \\n (dos caracteres) por \n (un carácter)
-  privateKey = privateKey.replace(/\\n/g, "\n")
-  // También manejar casos donde viene como string literal
-  if (privateKey.includes("\\n") && !privateKey.includes("\n")) {
-    privateKey = privateKey.replace(/\\\\n/g, "\n")
-  }
-  
-  console.log("[FCM] Private key procesada, longitud:", privateKey.length)
-  const encoder = new TextEncoder()
-  const data = encoder.encode(`${jwtHeader}.${jwtClaimSet}`)
-
-  const keyData = await crypto.subtle.importKey(
-    "pkcs8",
-    pemToArrayBuffer(privateKey!),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  )
-
-  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyData, data)
-  const jwtSignature = btoa(String.fromCharCode(...new Uint8Array(signature)))
-
-  const jwt = `${jwtHeader}.${jwtClaimSet}.${jwtSignature}`
-
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
-  })
-
-  const { access_token } = await response.json()
-  return access_token
-}
-
-function pemToArrayBuffer(pem: string): ArrayBuffer {
-  const b64 = pem.replace(/-----BEGIN PRIVATE KEY-----/, "").replace(/-----END PRIVATE KEY-----/, "").replace(/\s/g, "")
-  const binaryString = atob(b64)
-  const bytes = new Uint8Array(binaryString.length)
-  for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i)
-  }
-  return bytes.buffer
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 }
 
 serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders })
+  }
+
   try {
-    if (req.method !== "POST") {
-      return new Response(JSON.stringify({ error: "Method not allowed" }), {
-        status: 405,
-        headers: { "Content-Type": "application/json" },
+    console.log("[FCM] ========== NUEVA SOLICITUD ==========")
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!
+    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    const serverKey = Deno.env.get("FIREBASE_SERVER_KEY")
+
+    console.log("[FCM] Variables de entorno:", {
+      supabaseUrl: supabaseUrl ? "✓ Configurada" : "✗ Falta",
+      supabaseServiceKey: supabaseServiceKey ? "✓ Configurada" : "✗ Falta",
+      serverKey: serverKey ? "✓ Configurada" : "✗ Falta",
+    })
+
+    if (!serverKey) {
+      console.error("[FCM] ✗ FIREBASE_SERVER_KEY no configurado")
+      return new Response(JSON.stringify({ error: "Server key no configurado" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       })
     }
 
-    const payload: NotificationPayload = await req.json()
-    const { userIds, companyId, title, body, data } = payload
+    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+    const payload = await req.json()
+    console.log("[FCM] Payload recibido:", JSON.stringify(payload, null, 2))
 
-    if (!title || !body) {
-      return new Response(JSON.stringify({ error: "Title and body are required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
+    let userIds: string[] = []
+    let title = ""
+    let body = ""
+    let companyId = ""
+
+    // CASO 1: Llamada desde Webhook de Base de Datos (INSERT/UPDATE en time_records)
+    if (payload.record) {
+      console.log("[FCM] Tipo: Webhook de Base de Datos")
+      const record = payload.record
+      companyId = record.company_id
+      console.log("[FCM] Company ID:", companyId)
+      console.log("[FCM] User ID del fichaje:", record.user_id)
+
+      // Obtener info del empleado
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", record.user_id)
+        .single()
+
+      if (profileError) {
+        console.error("[FCM] Error obteniendo perfil del empleado:", profileError)
+      }
+
+      const employeeName = profile?.full_name || "Un empleado"
+      console.log("[FCM] Nombre del empleado:", employeeName)
+
+      // Título y Cuerpo
+      if (record.clock_out_time) {
+        title = "Fichaje de Salida"
+        body = `${employeeName} ha finalizado su jornada.`
+      } else {
+        title = "Fichaje de Entrada"
+        body = `${employeeName} ha iniciado su jornada.`
+      }
+      console.log("[FCM] Notificación:", { title, body })
+
+      // Buscar administradores de esta empresa
+      console.log("[FCM] Buscando administradores de la empresa...")
+      const { data: admins, error: adminsError } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .eq("company_id", companyId)
+        .eq("role", "admin")
+
+      if (adminsError) {
+        console.error("[FCM] Error buscando admins:", adminsError)
+      }
+
+      console.log("[FCM] Administradores encontrados:", admins?.length || 0)
+      if (admins && admins.length > 0) {
+        console.log("[FCM] Lista de admins:", admins.map((a) => `${a.full_name} (${a.email})`).join(", "))
+        userIds = admins.map((a) => a.id)
+      } else {
+        console.log("[FCM] ✗ No se encontraron administradores")
+        return new Response(JSON.stringify({ message: "No admins found to notify" }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        })
+      }
+    }
+    // CASO 2: Llamada directa (API)
+    else {
+      console.log("[FCM] Tipo: Llamada directa API")
+      userIds = payload.userIds
+      title = payload.title
+      body = payload.body
+      companyId = payload.companyId
+
+      if (!userIds && companyId) {
+        const { data: admins } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("company_id", companyId)
+          .eq("role", "admin")
+        if (admins) userIds = admins.map((a) => a.id)
+      }
+    }
+
+    if (!userIds || userIds.length === 0) {
+      console.log("[FCM] ✗ No hay usuarios para notificar")
+      return new Response(JSON.stringify({ message: "No users to notify" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       })
     }
 
-    const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "")
+    console.log("[FCM] IDs de usuarios a notificar:", userIds)
 
-    let query = supabase.from("fcm_tokens").select("token").eq("is_active", true)
-
-    if (userIds && userIds.length > 0) {
-      query = query.in("user_id", userIds)
-    } else if (companyId) {
-      query = query.eq("company_id", companyId)
-    } else {
-      return new Response(JSON.stringify({ error: "userIds or companyId required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      })
-    }
-
-    const { data: tokens, error: tokensError } = await query
+    // Obtener tokens activos
+    console.log("[FCM] Buscando tokens FCM activos...")
+    const { data: tokens, error: tokensError } = await supabase
+      .from("fcm_tokens")
+      .select("token, user_id")
+      .in("user_id", userIds)
+      .eq("is_active", true)
 
     if (tokensError) {
-      console.error("Error fetching tokens:", tokensError)
-      return new Response(JSON.stringify({ error: "Error fetching tokens" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
+      console.error("[FCM] Error obteniendo tokens:", tokensError)
+    }
+
+    console.log("[FCM] Tokens encontrados:", tokens?.length || 0)
+    if (tokens && tokens.length > 0) {
+      tokens.forEach((t, i) => {
+        console.log(`[FCM] Token ${i + 1}: user_id=${t.user_id}, token=${t.token.substring(0, 20)}...`)
       })
     }
 
     if (!tokens || tokens.length === 0) {
-      return new Response(JSON.stringify({ success: true, sent: 0, message: "No tokens found" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
+      console.log("[FCM] ✗ No se encontraron tokens activos")
+      return new Response(JSON.stringify({ message: "No active tokens found" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       })
     }
 
-    console.log(`[FCM] Enviando notificaciones a ${tokens.length} tokens`)
-    console.log(`[FCM] Título: "${title}", Cuerpo: "${body}"`)
-    
-    const accessToken = await getAccessToken()
-    if (!accessToken) {
-      console.error("[FCM] ERROR: No se pudo obtener access token")
-      return new Response(JSON.stringify({ error: "Error obteniendo access token" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      })
-    }
-    
-    console.log("[FCM] Access token obtenido correctamente")
-    const fcmV1Url = `https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`
-
-    const results = await Promise.allSettled(
-      tokens.map((t) =>
-        fetch(fcmV1Url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            message: {
-              token: t.token,
+    // Enviar notificaciones
+    console.log("[FCM] Enviando notificaciones a Firebase...")
+    const results = await Promise.all(
+      tokens.map(async ({ token, user_id }) => {
+        try {
+          console.log(`[FCM] Enviando a usuario ${user_id}...`)
+          const response = await fetch("https://fcm.googleapis.com/fcm/send", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `key=${serverKey}`,
+            },
+            body: JSON.stringify({
+              to: token,
               notification: {
                 title,
                 body,
+                icon: "/icon-192x192.png",
+                click_action: "/",
               },
-              data: data || {},
-              android: {
-                priority: "high",
-                notification: {
-                  icon: "ic_notification",
-                  color: "#4F46E5",
-                  channelId: "default",
-                  sound: "default",
-                },
-              },
-              webpush: {
-                notification: {
-                  icon: "/icon-192x192.png",
-                  badge: "/icon-192x192.png",
-                },
-              },
-            },
-          }),
-        }),
-      ),
-    )
+              priority: "high",
+            }),
+          })
 
-    const successCount = results.filter((r) => r.status === "fulfilled").length
-    const failureCount = results.filter((r) => r.status === "rejected").length
-    
-    // Logs detallados de diagnóstico
-    console.log(`[FCM] Resultados: ${successCount} exitosas, ${failureCount} fallidas`)
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        console.error(`[FCM] Error en token ${index + 1}:`, result.reason)
-      } else if (result.status === "fulfilled") {
-        const response = result.value
-        if (!response.ok) {
-          const errorText = response.statusText || "Unknown error"
-          console.error(`[FCM] Token ${index + 1} falló con status ${response.status}: ${errorText}`)
-        } else {
-          console.log(`[FCM] Token ${index + 1} enviado correctamente`)
+          const result = await response.json()
+          console.log(`[FCM] Respuesta de Firebase para usuario ${user_id}:`, JSON.stringify(result))
+
+          // Manejar tokens inválidos
+          if (
+            result.failure > 0 &&
+            (result.results?.[0]?.error === "NotRegistered" || result.results?.[0]?.error === "InvalidRegistration")
+          ) {
+            console.log(`[FCM] Token inválido detectado, desactivando...`)
+            await supabase.from("fcm_tokens").update({ is_active: false }).eq("token", token)
+          }
+
+          return { success: result.success === 1, token, user_id, result }
+        } catch (error) {
+          console.error(`[FCM] Error enviando a token de usuario ${user_id}:`, error)
+          return { success: false, token, user_id, error: error.message }
         }
-      }
-    })
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        sent: successCount,
-        failed: failureCount,
       }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
     )
+
+    const successCount = results.filter((r) => r.success).length
+    console.log(`[FCM] ✓ Notificaciones enviadas: ${successCount}/${results.length}`)
+    console.log("[FCM] Resultados detallados:", results)
+
+    return new Response(JSON.stringify({ success: true, sent: successCount, details: results }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    })
   } catch (error) {
-    console.error("Error sending FCM notifications:", error)
-    return new Response(JSON.stringify({ error: "Internal server error" }), {
+    console.error("[FCM] ✗✗✗ ERROR GENERAL:", error)
+    return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
-      headers: { "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
     })
   }
 })

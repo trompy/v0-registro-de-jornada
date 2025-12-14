@@ -1,33 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Permitir conexiones HTTP y HTTPS -->
-    <base-config cleartextTrafficPermitted="true">
+    <!-- Permitir conexiones HTTP para tiles de mapas y recursos externos -->
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Tiles de OpenStreetMap -->
+        <domain includeSubdomains="true">tile.openstreetmap.org</domain>
+        <domain includeSubdomains="true">a.tile.openstreetmap.org</domain>
+        <domain includeSubdomains="true">b.tile.openstreetmap.org</domain>
+        <domain includeSubdomains="true">c.tile.openstreetmap.org</domain>
+        
+        <!-- API de Nominatim para geocoding -->
+        <domain includeSubdomains="true">nominatim.openstreetmap.org</domain>
+        
+        <!-- CDN de Leaflet -->
+        <domain includeSubdomains="true">unpkg.com</domain>
+    </domain-config>
+    
+    <!-- Configuración por defecto para HTTPS -->
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
         </trust-anchors>
     </base-config>
-    
-    <!-- Permitir conexiones a unpkg.com y openstreetmap.org -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">unpkg.com</domain>
-        <domain includeSubdomains="true">openstreetmap.org</domain>
-        <domain includeSubdomains="true">nominatim.openstreetmap.org</domain>
-        <domain includeSubdomains="true">tile.openstreetmap.org</domain>
-    </domain-config>
-    
-    <!-- Permitir conexiones HTTPS a Vercel y otros dominios de la aplicación web -->
-    <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="true">vercel.app</domain>
-        <domain includeSubdomains="true">supabase.co</domain>
-    </domain-config>
 </network-security-config>
-
-
-
-
-
-
-
-
-

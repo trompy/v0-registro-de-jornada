@@ -17,6 +17,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [fullName, setFullName] = useState("")
+  const [phoneNumber, setPhoneNumber] = useState("")
   const [companyName, setCompanyName] = useState("")
   const [invitationCode, setInvitationCode] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -43,6 +44,7 @@ export default function SignUpPage() {
             full_name: fullName.trim(),
             role: "admin",
           },
+          emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || `${window.location.origin}/login`,
         },
       })
 
@@ -65,19 +67,18 @@ export default function SignUpPage() {
       console.log("Company created:", companyData.id)
 
       // Step 3: Create profile
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .insert({
-          id: authData.user.id,
-          email: email.trim(),
-          full_name: fullName.trim(),
-          company_id: companyData.id,
-          role: "admin",
-          is_active: true,
-          vacation_days_per_year: 24,
-          vacation_days_used: 0,
-          created_at: new Date().toISOString(),
-        })
+      const { error: profileError } = await supabase.from("profiles").insert({
+        id: authData.user.id,
+        email: email.trim(),
+        full_name: fullName.trim(),
+        phone_number: phoneNumber.trim() || null,
+        company_id: companyData.id,
+        role: "admin",
+        is_active: true,
+        vacation_days_per_year: 24,
+        vacation_days_used: 0,
+        created_at: new Date().toISOString(),
+      })
 
       if (profileError) {
         console.error("Profile creation error:", profileError)
@@ -86,7 +87,6 @@ export default function SignUpPage() {
 
       console.log("Profile created successfully")
       setSuccess(true)
-
     } catch (error: unknown) {
       console.error("Company signup error:", error)
       setError(error instanceof Error ? error.message : "Error al crear la empresa")
@@ -106,9 +106,9 @@ export default function SignUpPage() {
 
       // ✅ PASO 0: Verificar si el usuario existe pero está desactivado
       const { data: existingProfile } = await supabase
-        .from('profiles')
-        .select('id, is_active, company_id, role')
-        .eq('email', email.trim())
+        .from("profiles")
+        .select("id, is_active, company_id, role")
+        .eq("email", email.trim())
         .maybeSingle()
 
       // Step 1: Validate invitation code
@@ -136,27 +136,28 @@ export default function SignUpPage() {
         console.log("Reactivating existing user:", existingProfile.id)
 
         const { error: reactivateError } = await supabase
-          .from('profiles')
+          .from("profiles")
           .update({
             is_active: true,
             full_name: fullName.trim(),
+            phone_number: phoneNumber.trim() || null,
             company_id: invitationData.company_id,
-            role: invitationData.role || 'employee',
+            role: invitationData.role || "employee",
             deactivated_at: null,
             vacation_days_per_year: 24,
-            vacation_days_used: 0
+            vacation_days_used: 0,
           })
-          .eq('id', existingProfile.id)
+          .eq("id", existingProfile.id)
 
         if (reactivateError) throw reactivateError
 
         // Incrementar uso del código de invitación
         await supabase
           .from("invitation_codes")
-          .update({ 
-            uses_count: invitationData.uses_count + 1
+          .update({
+            uses_count: invitationData.uses_count + 1,
           })
-          .eq('id', invitationData.id)
+          .eq("id", invitationData.id)
 
         console.log("User reactivated successfully")
         setSuccess(true)
@@ -178,6 +179,7 @@ export default function SignUpPage() {
             full_name: fullName.trim(),
             role: invitationData.role || "employee",
           },
+          emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || `${window.location.origin}/login`,
         },
       })
 
@@ -187,19 +189,18 @@ export default function SignUpPage() {
       console.log("Auth user created:", authData.user.id)
 
       // Step 3: Create profile
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .insert({
-          id: authData.user.id,
-          email: email.trim(),
-          full_name: fullName.trim(),
-          company_id: invitationData.company_id,
-          role: invitationData.role || "employee",
-          is_active: true,
-          vacation_days_per_year: 24,
-          vacation_days_used: 0,
-          created_at: new Date().toISOString(),
-        })
+      const { error: profileError } = await supabase.from("profiles").insert({
+        id: authData.user.id,
+        email: email.trim(),
+        full_name: fullName.trim(),
+        phone_number: phoneNumber.trim() || null,
+        company_id: invitationData.company_id,
+        role: invitationData.role || "employee",
+        is_active: true,
+        vacation_days_per_year: 24,
+        vacation_days_used: 0,
+        created_at: new Date().toISOString(),
+      })
 
       if (profileError) {
         console.error("Profile creation error:", profileError)
@@ -211,13 +212,12 @@ export default function SignUpPage() {
       // Step 4: Increment invitation code usage
       await supabase
         .from("invitation_codes")
-        .update({ 
-          uses_count: invitationData.uses_count + 1
+        .update({
+          uses_count: invitationData.uses_count + 1,
         })
         .eq("id", invitationData.id)
 
       setSuccess(true)
-
     } catch (error: unknown) {
       console.error("Employee signup error:", error)
       setError(error instanceof Error ? error.message : "Error al unirse a la empresa")
@@ -303,6 +303,17 @@ export default function SignUpPage() {
                         />
                       </div>
                       <div className="grid gap-2">
+                        <Label htmlFor="phoneNumber">Número de Teléfono (opcional)</Label>
+                        <Input
+                          id="phoneNumber"
+                          type="tel"
+                          placeholder="612345678"
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Podrás iniciar sesión con tu teléfono o email</p>
+                      </div>
+                      <div className="grid gap-2">
                         <Label htmlFor="email">Correo Electrónico</Label>
                         <Input
                           id="email"
@@ -363,6 +374,17 @@ export default function SignUpPage() {
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                         />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="phoneNumber2">Número de Teléfono (opcional)</Label>
+                        <Input
+                          id="phoneNumber2"
+                          type="tel"
+                          placeholder="612345678"
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Podrás iniciar sesión con tu teléfono o email</p>
                       </div>
                       <div className="grid gap-2">
                         <Label htmlFor="email2">Correo Electrónico</Label>

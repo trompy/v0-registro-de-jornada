@@ -126,3 +126,6 @@ Si necesitas agregar más dominios, edita `capacitor.config.ts` en la propiedad 
 
 
 
+
+
+

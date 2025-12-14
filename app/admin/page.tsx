@@ -1,6 +1,11 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
+
+// Log inmediato al cargar el módulo - se ejecuta cuando el módulo se importa
+if (typeof window !== "undefined") {
+  console.log("[v0] 🔵 ADMIN PAGE: Módulo cargado - ", new Date().toISOString())
+}
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,6 +28,10 @@ import { CompanySettingsTab } from "@/components/admin/company-settings-tab"
 import { FCMTokenManager } from "@/components/fcm-token-manager"
 
 export default function AdminPage() {
+  // Log síncrono - se ejecuta inmediatamente cuando el componente se renderiza
+  console.log("[v0] ===== ADMIN PAGE: Componente renderizado ===== ", new Date().toISOString())
+  console.log("[v0] ADMIN PAGE: URL actual:", typeof window !== "undefined" ? window.location.href : "SSR")
+  
   const [employees, setEmployees] = useState<any[]>([])
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [timeRecords, setTimeRecords] = useState<any[]>([])
@@ -42,6 +51,9 @@ export default function AdminPage() {
   const [pendingRequests, setPendingRequests] = useState<any[]>([])
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
   const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const authCheckedRef = useRef(false)
+  
+  console.log("[v0] ADMIN PAGE: Estado inicial - selectedCompanyId:", selectedCompanyId, "companyLoading:", companyLoading)
 
   const fetchData = useCallback(
     async (skipLoading = false) => {
@@ -56,38 +68,221 @@ export default function AdminPage() {
           setTimeout(() => reject(new Error("Timeout cargando datos")), 20000)
         )
 
-        const userPromise = supabase.auth.getUser()
-        const {
-          data: { user },
-          error: userError
-        } = await Promise.race([userPromise, timeoutPromise]) as any
+        // En Android, dar más tiempo para que la sesión se sincronice
+        const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
+        let user = null
+        let userError = null
+        
+        // #region agent log
+        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:46',message:'ADMIN: Inicio de fetchData',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+        // #endregion
+        console.log("[v0] ===== ADMIN PAGE: Iniciando fetchData =====")
+        
+        // Si acabamos de hacer login, esperar un poco más
+        const justLoggedIn = localStorage.getItem("just_logged_in") === "true"
+        
+        // #region agent log
+        const authKeysBefore = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
+        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:65',message:'ADMIN: Estado inicial de localStorage',data:{justLoggedIn,authKeys:authKeysBefore,isNative},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+        
+        if (justLoggedIn && isNative) {
+          console.log("[v0] ⏳ ADMIN: Login reciente detectado, esperando sincronización...")
+          await new Promise(resolve => setTimeout(resolve, 2000))
+          localStorage.removeItem("just_logged_in")
+        }
+        
+        // Intentar obtener usuario con reintentos en Android
+        const maxRetries = isNative ? 5 : 1
+        
+        // CRÍTICO: Forzar que el cliente lea la sesión desde localStorage antes de intentar getUser
+        if (isNative) {
+          console.log("[v0] 🔄 ADMIN: Forzando lectura de sesión desde localStorage...")
+          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
+          const storedAuth = localStorage.getItem(storageKey)
+          if (storedAuth) {
+            try {
+              const authData = JSON.parse(storedAuth)
+              if (authData.access_token && authData.refresh_token) {
+                console.log("[v0] 🔄 ADMIN: Restaurando sesión desde localStorage antes de getUser...")
+                const { data: restoredSession, error: restoreError } = await supabase.auth.setSession({
+                  access_token: authData.access_token,
+                  refresh_token: authData.refresh_token,
+                })
+                if (restoredSession?.session && !restoreError) {
+                  console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente antes de getUser")
+                } else {
+                  console.log("[v0] ⚠️ ADMIN: Error restaurando sesión:", restoreError)
+                }
+              }
+            } catch (e) {
+              console.error("[v0] Error parseando sesión:", e)
+            }
+          } else {
+            console.log("[v0] ⚠️ ADMIN: No hay sesión en localStorage para restaurar")
+          }
+        }
+        
+        for (let i = 0; i < maxRetries; i++) {
+          try {
+            // Primero intentar getSession para asegurar que la sesión esté disponible
+            if (isNative && i === 0) {
+              // #region agent log
+              fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:77',message:'ADMIN: Llamando getSession',data:{attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+              // #endregion
+              
+              // Forzar recarga de sesión desde localStorage
+              const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+              
+              // #region agent log
+              fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:79',message:'ADMIN: Resultado de getSession',data:{hasSession:!!sessionData?.session,userId:sessionData?.session?.user?.id,error:sessionError?.message||null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+              // #endregion
+              
+              console.log(`[v0] ADMIN: Sesión disponible: ${sessionData?.session ? '✅' : '❌'}`, sessionError ? `Error: ${sessionError.message}` : '')
+              
+              // Si no hay sesión pero hay tokens en localStorage, intentar restaurar la sesión
+              if (!sessionData?.session && !sessionError) {
+                console.log("[v0] ⚠️ ADMIN: No hay sesión, intentando recuperar desde localStorage...")
+                
+                // Intentar restaurar sesión desde localStorage usando el storageKey correcto
+                const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
+                const storedAuth = localStorage.getItem(storageKey)
+                
+                if (storedAuth) {
+                  console.log("[v0] 🔄 ADMIN: Sesión encontrada en localStorage, intentando restaurar...")
+                  try {
+                    const authData = JSON.parse(storedAuth)
+                    if (authData.refresh_token) {
+                      console.log("[v0] 🔄 ADMIN: Restaurando sesión con refresh token...")
+                      const { data: restoredSession, error: restoreError } = await supabase.auth.refreshSession({
+                        refresh_token: authData.refresh_token
+                      })
+                      if (restoredSession?.session && !restoreError) {
+                        console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente")
+                      } else {
+                        console.log("[v0] ❌ ADMIN: Error restaurando sesión:", restoreError)
+                      }
+                    } else {
+                      console.log("[v0] ⚠️ ADMIN: Sesión en localStorage no tiene refresh_token")
+                    }
+                  } catch (e) {
+                    console.error("[v0] Error parseando o restaurando sesión:", e)
+                  }
+                } else {
+                  console.log("[v0] ⚠️ ADMIN: No hay sesión en localStorage (clave: " + storageKey + ")")
+                }
+                
+                // Esperar un poco más y reintentar
+                await new Promise(resolve => setTimeout(resolve, 1000))
+              }
+            }
+            
+            // #region agent log
+            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:87',message:'ADMIN: Llamando getUser',data:{attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+            // #endregion
+            
+            const userPromise = supabase.auth.getUser()
+            const result = await Promise.race([userPromise, timeoutPromise]) as any
+            user = result?.data?.user
+            userError = result?.error
+            
+            // #region agent log
+            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:92',message:'ADMIN: Resultado de getUser',data:{hasUser:!!user,userId:user?.id,error:userError?.message||null,attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+            // #endregion
+            
+            console.log(`[v0] ADMIN: Intento ${i + 1} - getUser resultado:`, {
+              hasUser: !!user,
+              userId: user?.id,
+              error: userError?.message || null,
+              errorCode: userError?.status || null
+            })
+            
+            if (user && !userError) {
+              console.log(`[v0] ✅ ADMIN: Usuario encontrado (intento ${i + 1})`)
+              break // Usuario encontrado, salir del loop
+            }
+            
+            if (i < maxRetries - 1) {
+              console.log(`[v0] ⏳ ADMIN: Reintentando obtener usuario (${i + 1}/${maxRetries})...`)
+              await new Promise(resolve => setTimeout(resolve, 1000))
+            }
+          } catch (err: any) {
+            userError = err
+            // #region agent log
+            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:101',message:'ADMIN: Error en intento',data:{error:err?.message||String(err),attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+            // #endregion
+            if (i < maxRetries - 1) {
+              await new Promise(resolve => setTimeout(resolve, 1000))
+            }
+          }
+        }
 
         if (userError) {
-          console.error("[v0] Error obteniendo usuario:", userError)
+          // #region agent log
+          const authKeysFinal = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
+          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
+          const storedAuth = localStorage.getItem(storageKey)
+          fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:109',message:'ADMIN: Error después de reintentos - redirigiendo a login',data:{error:userError?.message||String(userError),errorCode:userError?.status||null,authKeys:authKeysFinal,hasStoredAuth:!!storedAuth,storedAuthLength:storedAuth?.length||0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+          // #endregion
+          console.error("[v0] ❌ ADMIN: Error obteniendo usuario después de reintentos:", userError)
+          console.error("[v0] ❌ ADMIN: Detalles del error:", {
+            message: userError?.message,
+            status: userError?.status,
+            name: userError?.name
+          })
+          console.error("[v0] ❌ ADMIN: Estado de localStorage:", {
+            authKeys: authKeysFinal,
+            storedAuthExists: !!storedAuth,
+            storedAuthLength: storedAuth?.length || 0
+          })
           window.location.href = "/login"
           return
         }
 
         if (!user) {
-          console.log("[v0] No hay usuario, redirigiendo a login")
+          // #region agent log
+          const authKeysFinal = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
+          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
+          const storedAuth = localStorage.getItem(storageKey)
+          fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:115',message:'ADMIN: No hay usuario después de reintentos - redirigiendo a login',data:{authKeys:authKeysFinal,hasStoredAuth:!!storedAuth,storedAuthLength:storedAuth?.length||0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+          // #endregion
+          console.log("[v0] ❌ ADMIN: No hay usuario después de reintentos, redirigiendo a login")
+          console.log("[v0] ❌ ADMIN: Estado de localStorage:", {
+            authKeys: authKeysFinal,
+            storedAuthExists: !!storedAuth,
+            storedAuthLength: storedAuth?.length || 0
+          })
           window.location.href = "/login"
           return
         }
+        
+        console.log("[v0] ✅ ADMIN: Usuario encontrado después de todos los reintentos:", user.id)
 
         if (!selectedCompanyId) {
-          console.log("[v0] No hay empresa seleccionada, esperando...")
+          console.log("[v0] ⚠️ ADMIN: No hay empresa seleccionada, esperando...")
+          console.log("[v0] ⚠️ ADMIN: selectedCompanyId:", selectedCompanyId, "companyLoading:", companyLoading)
           setIsLoading(false)
           return
         }
 
-        const { data: profileData } = await supabase
+        console.log("[v0] ADMIN: Buscando perfil para usuario:", user.id, "empresa:", selectedCompanyId)
+        const { data: profileData, error: profileError } = await supabase
           .from("profiles")
           .select("role, company_id")
           .eq("id", user.id)
           .eq("company_id", selectedCompanyId)
           .single()
 
+        console.log("[v0] ADMIN: Resultado de búsqueda de perfil:", {
+          hasProfile: !!profileData,
+          role: profileData?.role,
+          companyId: profileData?.company_id,
+          error: profileError?.message || null
+        })
+
         if (!profileData) {
+          console.error("[v0] ❌ ADMIN: No se encontró perfil para usuario:", user.id, "empresa:", selectedCompanyId)
+          console.error("[v0] ❌ ADMIN: Error de perfil:", profileError)
           window.location.href = "/login"
           return
         }
@@ -287,6 +482,77 @@ export default function AdminPage() {
     }
   }
 
+  // Verificación de autenticación temprana - se ejecuta una sola vez al montar
+  useEffect(() => {
+    if (authCheckedRef.current) return
+    authCheckedRef.current = true
+    
+    const checkAuth = async () => {
+      console.log("[v0] ===== ADMIN PAGE: Verificación temprana de autenticación =====")
+      const supabase = createClient()
+      const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
+      
+      // Forzar restauración de sesión desde localStorage
+      if (isNative) {
+        console.log("[v0] 🔄 ADMIN: Verificación temprana - Forzando lectura de sesión desde localStorage...")
+        const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
+        const storedAuth = localStorage.getItem(storageKey)
+        if (storedAuth) {
+          try {
+            const authData = JSON.parse(storedAuth)
+            if (authData.access_token && authData.refresh_token) {
+              console.log("[v0] 🔄 ADMIN: Restaurando sesión desde localStorage en verificación temprana...")
+              const { data: restoredSession, error: restoreError } = await supabase.auth.setSession({
+                access_token: authData.access_token,
+                refresh_token: authData.refresh_token,
+              })
+              if (restoredSession?.session && !restoreError) {
+                console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente en verificación temprana")
+              } else {
+                console.log("[v0] ⚠️ ADMIN: Error restaurando sesión en verificación temprana:", restoreError)
+              }
+            }
+          } catch (e) {
+            console.error("[v0] Error parseando sesión en verificación temprana:", e)
+          }
+        }
+      }
+      
+      // Verificar sesión primero
+      const { data: { session: checkSession }, error: sessionCheckError } = await supabase.auth.getSession()
+      console.log("[v0] ADMIN: Verificación temprana - getSession resultado:", {
+        hasSession: !!checkSession,
+        userId: checkSession?.user?.id,
+        error: sessionCheckError?.message || null
+      })
+      
+      // Verificar usuario
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      
+      console.log("[v0] ADMIN: Verificación temprana - getUser resultado:", {
+        hasUser: !!user,
+        userId: user?.id,
+        error: userError?.message || null,
+        errorStatus: userError?.status || null
+      })
+      
+      if (userError || !user) {
+        console.error("[v0] ❌ ADMIN: Usuario no autenticado en verificación temprana, redirigiendo a login")
+        console.error("[v0] ❌ ADMIN: Error completo:", userError)
+        console.error("[v0] ❌ ADMIN: Estado de localStorage:", {
+          storageKey: `sb-hvprrajzvzsgmrfitmbb-auth-token`,
+          exists: !!localStorage.getItem(`sb-hvprrajzvzsgmrfitmbb-auth-token`)
+        })
+        window.location.href = "/login"
+        return
+      }
+      
+      console.log("[v0] ✅ ADMIN: Usuario autenticado en verificación temprana:", user.id)
+    }
+    
+    checkAuth()
+  }, [])
+  
   useEffect(() => {
     if (selectedCompanyId && !companyLoading) {
       fetchData()

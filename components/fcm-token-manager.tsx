@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { createBrowserClient } from "@supabase/ssr"
+import { createClient } from "@/lib/supabase/client"
 import { requestFCMToken, saveFCMToken, onForegroundMessage, isFCMAvailable, requestFCMTokenNative, setupNativeNotificationListeners } from "@/lib/fcm-utils"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -28,10 +28,7 @@ export function FCMTokenManager() {
     // Verificar tokens existentes al cargar (siempre verificar primero en BD)
     const checkExistingTokens = async () => {
       try {
-        const supabase = createBrowserClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        )
+        const supabase = createClient()
 
         const { data: { user } } = await supabase.auth.getUser()
         if (user) {
@@ -86,10 +83,7 @@ export function FCMTokenManager() {
       }
 
       // Obtener usuario actual
-      const supabase = createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      )
+      const supabase = createClient()
 
       const {
         data: { user },
@@ -196,10 +190,7 @@ export function FCMTokenManager() {
   const handleDisableNotifications = async () => {
     setIsLoading(true)
     try {
-      const supabase = createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      )
+      const supabase = createClient()
 
       const {
         data: { user },

@@ -30,20 +30,60 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
         setTimeout(() => reject(new Error("Timeout cargando empresas")), 15000)
       )
 
-      const userPromise = supabase.auth.getUser()
-      const {
-        data: { user },
-        error: userError
-      } = await Promise.race([userPromise, timeoutPromise]) as any
+      // En Android, dar más tiempo y reintentos para que la sesión se sincronice
+      const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
+      
+      // Si acabamos de hacer login, esperar un poco más
+      const justLoggedIn = localStorage.getItem("just_logged_in") === "true"
+      if (justLoggedIn && isNative) {
+        console.log("[v0] ⏳ CompanyProvider: Login reciente detectado, esperando sincronización...")
+        await new Promise(resolve => setTimeout(resolve, 2000))
+        localStorage.removeItem("just_logged_in")
+      }
+      
+      let user = null
+      let userError = null
+      
+      // Intentar obtener usuario con reintentos en Android
+      const maxRetries = isNative ? 5 : 1
+      for (let i = 0; i < maxRetries; i++) {
+        try {
+          // Primero intentar getSession para asegurar que la sesión esté disponible
+          if (isNative && i === 0) {
+            const { data: sessionData } = await supabase.auth.getSession()
+            console.log(`[v0] CompanyProvider: Sesión disponible: ${sessionData?.session ? '✅' : '❌'}`)
+          }
+          
+          const userPromise = supabase.auth.getUser()
+          const result = await Promise.race([userPromise, timeoutPromise]) as any
+          user = result?.data?.user
+          userError = result?.error
+          
+          if (user && !userError) {
+            console.log(`[v0] ✅ CompanyProvider: Usuario encontrado (intento ${i + 1})`)
+            break // Usuario encontrado, salir del loop
+          }
+          
+          if (i < maxRetries - 1) {
+            console.log(`[v0] ⏳ CompanyProvider: Reintentando obtener usuario (${i + 1}/${maxRetries})...`)
+            await new Promise(resolve => setTimeout(resolve, 1000))
+          }
+        } catch (err: any) {
+          userError = err
+          if (i < maxRetries - 1) {
+            await new Promise(resolve => setTimeout(resolve, 1000))
+          }
+        }
+      }
 
       if (userError) {
-        console.error("[v0] Error obteniendo usuario:", userError)
+        console.error("[v0] ❌ CompanyProvider: Error obteniendo usuario después de reintentos:", userError)
         setIsLoading(false)
         return
       }
 
       if (!user) {
-        console.log("[v0] No hay usuario autenticado")
+        console.log("[v0] ⚠️ CompanyProvider: No hay usuario autenticado después de reintentos")
         setIsLoading(false)
         return
       }

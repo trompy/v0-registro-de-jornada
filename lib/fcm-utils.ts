@@ -1,4 +1,4 @@
-import { createBrowserClient } from "@supabase/ssr"
+import { createClient } from "@/lib/supabase/client"
 import { getVapidKey } from "@/app/actions/get-vapid-key"
 import { Capacitor } from "@capacitor/core"
 
@@ -144,10 +144,7 @@ export async function requestFCMToken(): Promise<string | null> {
  */
 export async function saveFCMToken(userId: string, companyId: string, token: string) {
   try {
-    const supabase = createBrowserClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    )
+    const supabase = createClient()
 
     // Detectar tipo de dispositivo
     const deviceType = /iPhone|iPad|iPod/.test(navigator.userAgent)
@@ -192,10 +189,7 @@ export async function saveFCMToken(userId: string, companyId: string, token: str
  */
 export async function removeFCMToken(token: string) {
   try {
-    const supabase = createBrowserClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    )
+    const supabase = createClient()
 
     const { error } = await supabase.from("fcm_tokens").update({ is_active: false }).eq("token", token)
 

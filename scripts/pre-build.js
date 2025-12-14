@@ -74,10 +74,19 @@ export async function getVapidKey() {
     if (fs.existsSync(createEmployeePath)) {
       const originalContent = fs.readFileSync(createEmployeePath, 'utf8');
       // Remover 'use server' y mantener el resto
-      const stubContent = originalContent.replace(/'use server'\s*\n?/g, '');
+      const stubContent = originalContent.replace(/"use server"\s*\n?/g, '').replace(/'use server'\s*\n?/g, '');
       fs.writeFileSync(createEmployeePath, stubContent);
       console.log('✓ Created stub for create-employee.ts');
     }
+  }
+
+  // Manejar app/verificar-firebase/actions.ts
+  const verificarFirebaseActions = path.join(__dirname, '..', 'app', 'verificar-firebase', 'actions.ts');
+  if (fs.existsSync(verificarFirebaseActions)) {
+    const originalContent = fs.readFileSync(verificarFirebaseActions, 'utf8');
+    const stubContent = originalContent.replace(/"use server"\s*\n?/g, '').replace(/'use server'\s*\n?/g, '');
+    fs.writeFileSync(verificarFirebaseActions, stubContent);
+    console.log('✓ Created stub for verificar-firebase/actions.ts');
   }
 
   // Crear stubs para api (rutas que devuelven error)

@@ -6,7 +6,7 @@ import { fcmNative } from "@/lib/fcm-native"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Bell, CheckCircle2, AlertCircle } from 'lucide-react'
-import { createBrowserClient } from "@supabase/ssr"
+import { createClient } from "@/lib/supabase/client"
 
 export function FCMNativeInitializer() {
   const [isNative, setIsNative] = useState(false)
@@ -48,10 +48,7 @@ export function FCMNativeInitializer() {
   useEffect(() => {
     if (!isNative) return
 
-    const supabase = createBrowserClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    )
+    const supabase = createClient()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {

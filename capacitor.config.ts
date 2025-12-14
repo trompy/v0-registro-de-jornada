@@ -5,10 +5,10 @@ const config: CapacitorConfig = {
   appName: "Registro de Jornada",
   webDir: "out",
   server: {
-    // Sin configuración de server para que cargue desde assets locales
-    // androidScheme: "https", // Comentado - usa el esquema por defecto
-    // hostname: "app", // Comentado para producción - carga desde assets locales
+    androidScheme: "https",
+    hostname: "app",
     iosScheme: "capacitor",
+    allowNavigation: ["https://unpkg.com", "https://*.tile.openstreetmap.org", "https://nominatim.openstreetmap.org"],
   },
   plugins: {
     SplashScreen: {

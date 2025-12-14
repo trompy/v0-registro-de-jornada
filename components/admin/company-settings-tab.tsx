@@ -145,15 +145,10 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file) {
-      console.log("[v0] No file selected")
-      return
-    }
-
-    console.log("[v0] File selected:", { name: file.name, type: file.type, size: file.size })
+    if (!file) return
 
     if (!file.type.startsWith("image/")) {
-      setMessage({ type: "error", text: "Por favor selecciona una imagen válida (JPG, PNG, SVG, etc.)" })
+      setMessage({ type: "error", text: "Por favor selecciona una imagen válida" })
       return
     }
 
@@ -168,109 +163,33 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
     try {
       const supabase = createClient()
 
-      // Verificar que el usuario esté autenticado
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) {
-        throw new Error("Usuario no autenticado")
-      }
-
-      // Obtener company_id
-      const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", user.id).single()
-      if (!profile?.company_id) {
-        throw new Error("No se encontró la empresa del usuario")
-      }
-
-      const fileExt = file.name.split(".").pop() || "png"
-      const fileName = `logo-${profile.company_id}-${Date.now()}.${fileExt}`
+      const fileExt = file.name.split(".").pop()
+      const fileName = `logo-${Date.now()}.${fileExt}`
       const filePath = `company-logos/${fileName}`
 
-      console.log("[v0] Attempting to upload to:", filePath)
+      const { error: uploadError, data } = await supabase.storage.from("logos").upload(filePath, file, {
+        cacheControl: "3600",
+        upsert: false,
+      })
 
-      // Intentar subir al bucket "logos"
-      let uploadError: any = null
-      let uploadData: any = null
-      let publicUrl: string | null = null
-
-      try {
-        const uploadResult = await supabase.storage.from("logos").upload(filePath, file, {
-          cacheControl: "3600",
-          upsert: true, // Cambiar a true para permitir sobrescribir
-        })
-
-        uploadError = uploadResult.error
-        uploadData = uploadResult.data
-
-        if (uploadError) {
-          console.error("[v0] Storage upload error:", uploadError)
-          
-          // Si el error es que el bucket no existe, intentar con base64
-          if (uploadError.message?.includes("Bucket not found") || uploadError.message?.includes("not found")) {
-            console.log("[v0] Bucket not found, using base64 fallback")
-            throw new Error("BUCKET_NOT_FOUND")
-          }
-          
-          throw new Error(`Error al subir: ${uploadError.message}`)
-        }
-
-        const urlResult = supabase.storage.from("logos").getPublicUrl(filePath)
-        publicUrl = urlResult.data.publicUrl
-        console.log("[v0] Upload successful, public URL:", publicUrl)
-      } catch (storageError: any) {
-        // Si el bucket no existe, usar base64 como alternativa
-        if (storageError.message === "BUCKET_NOT_FOUND" || storageError.message?.includes("Bucket not found")) {
-          console.log("[v0] Using base64 fallback")
-          
-          // Convertir a base64
-          const reader = new FileReader()
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onload = () => {
-              const result = reader.result as string
-              resolve(result)
-            }
-            reader.onerror = reject
-            reader.readAsDataURL(file)
-          })
-
-          const base64Url = await base64Promise
-          publicUrl = base64Url
-          console.log("[v0] Base64 conversion successful")
-        } else {
-          throw storageError
-        }
+      if (uploadError) {
+        throw new Error(`Error al subir: ${uploadError.message}`)
       }
 
-      if (!publicUrl) {
-        throw new Error("No se pudo obtener la URL del logo")
-      }
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from("logos").getPublicUrl(filePath)
 
       setLogoUrl(publicUrl)
       setUrlInput(publicUrl)
       setMessage({ type: "success", text: "Logo subido correctamente" })
     } catch (error: any) {
-      console.error("[v0] Error uploading logo:", error)
-      const errorMessage = error.message || "Error desconocido"
-      
-      let userMessage = "Error al subir el logo. "
-      if (errorMessage.includes("Bucket not found") || errorMessage.includes("not found")) {
-        userMessage += "El bucket de almacenamiento no está configurado. Usa la pestaña 'URL' para pegar un enlace de imagen."
-      } else if (errorMessage.includes("permission") || errorMessage.includes("Permission")) {
-        userMessage += "No tienes permisos para subir archivos. Contacta al administrador."
-      } else {
-        userMessage += "Usa la pestaña 'URL' para pegar un enlace de imagen en su lugar."
-      }
-      
       setMessage({
         type: "error",
-        text: userMessage,
+        text: "Error al subir el logo. Usa la pestaña 'URL' para pegar un enlace de imagen en su lugar.",
       })
     } finally {
       setIsUploading(false)
-      // Limpiar el input para permitir seleccionar el mismo archivo de nuevo
-      if (e.target) {
-        e.target.value = ""
-      }
     }
   }
 
@@ -414,18 +333,11 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
                       onChange={handleLogoUpload}
                       disabled={isUploading}
                       className="hidden"
-                      capture="environment"
                     />
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        const input = document.getElementById("logo-upload") as HTMLInputElement
-                        if (input) {
-                          input.click()
-                        }
-                      }}
+                      onClick={() => document.getElementById("logo-upload")?.click()}
                       disabled={isUploading}
                     >
                       {isUploading ? (

@@ -66,6 +66,9 @@ export async function createEmployeeClient(
           role: role,
           company_id: adminProfile.company_id,
         },
+        emailRedirectTo:
+          process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
+          `${typeof window !== "undefined" ? window.location.origin : ""}/login`,
       },
     })
 

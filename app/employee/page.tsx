@@ -24,7 +24,6 @@ import { WhatsAppReminderSettings } from "@/components/employee/whatsapp-reminde
 import { WhatsAppReminderMonitor } from "@/components/whatsapp-reminder-monitor"
 import { FCMTokenManager } from "@/components/fcm-token-manager"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
-import { FCMNativeInitializerSilent } from "@/components/fcm-native-initializer-silent"
 import { Capacitor } from "@capacitor/core"
 
 export default function EmployeePage() {
@@ -36,29 +35,14 @@ export default function EmployeePage() {
   const [profile, setProfile] = useState<any>(null)
   const [activeRecord, setActiveRecord] = useState<any>(null)
   const [recentRecords, setRecentRecords] = useState<any[]>([])
-  const [companyLogo, setCompanyLogo] = useState<string | null>(null)
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
 
   const loadData = async () => {
     try {
       console.log("[v0] ===== EMPLOYEE PAGE: Cargando datos =====")
-      
-      // Agregar timeout para evitar carga infinita
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("Timeout cargando datos")), 20000)
-      )
-
-      const userPromise = supabase.auth.getUser()
       const {
         data: { user: currentUser },
-        error: userError
-      } = await Promise.race([userPromise, timeoutPromise]) as any
-
-      if (userError) {
-        console.error("[v0] ❌ EMPLOYEE: Error obteniendo usuario:", userError)
-        router.push("/login")
-        return
-      }
+      } = await supabase.auth.getUser()
 
       if (!currentUser) {
         console.log("[v0] ❌ EMPLOYEE: No hay usuario, redirigiendo a login")
@@ -70,7 +54,7 @@ export default function EmployeePage() {
       console.log("[v0] ✅ EMPLOYEE: Usuario encontrado:", currentUser.id)
 
       if (!selectedCompanyId) {
-        console.log("[v0] ⚠️ EMPLOYEE: No hay empresa seleccionada, esperando...")
+        console.log("[v0] ⚠️ EMPLOYEE: No hay empresa seleccionada")
         setLoading(false)
         return
       }
@@ -108,17 +92,6 @@ export default function EmployeePage() {
       setProfile(profileData)
       console.log("[v0] ✅ EMPLOYEE: Perfil establecido correctamente")
 
-      // Cargar logo de la empresa
-      const { data: company } = await supabase
-        .from("companies")
-        .select("logo_url")
-        .eq("id", selectedCompanyId)
-        .single()
-      
-      if (company?.logo_url) {
-        setCompanyLogo(company.logo_url)
-      }
-
       const [activeRecordRes, recentRecordsRes] = await Promise.all([
         supabase
           .from("time_records")
@@ -140,15 +113,8 @@ export default function EmployeePage() {
 
       setActiveRecord(activeRecordRes.data)
       setRecentRecords(recentRecordsRes.data || [])
-    } catch (error: any) {
+    } catch (error) {
       console.error("[v0] Error loading data:", error)
-      // Si es un timeout, mostrar mensaje y redirigir
-      if (error?.message?.includes("Timeout")) {
-        console.error("[v0] Timeout cargando datos del empleado")
-        alert("La carga está tardando demasiado. Por favor, intenta nuevamente.")
-        router.push("/login")
-        return
-      }
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -223,10 +189,10 @@ export default function EmployeePage() {
 
   return (
     <div className="min-h-svh bg-gray-200 overflow-x-hidden">
+      <FCMNativeInitializer mode="headless" />
+
       <OnboardingPermissions />
       <SessionManager />
-      {/* Inicializador silencioso de FCM - se ejecuta automáticamente al cargar, sin necesidad de entrar a Ajustes */}
-      <FCMNativeInitializerSilent />
       {user && profile && <BackgroundTrackingInitializer userId={user.id} autoStart={true} />}
       {user && profile && <MissedClockInChecker userId={user.id} workCenterId={profile.work_center_id} />}
       {user && activeRecord && (
@@ -239,30 +205,12 @@ export default function EmployeePage() {
       <header className="border-b bg-gradient-to-r from-blue-600 to-cyan-500 shadow-lg">
         <div className="container mx-auto flex h-20 sm:h-24 items-center justify-between px-3 sm:px-4">
           <div className="flex items-center gap-3">
-            {companyLogo ? (
-              <div className="relative h-10 w-10 sm:h-12 sm:w-12 rounded-lg overflow-hidden bg-white/20 border-2 border-white/40 flex-shrink-0 shadow-md">
-                <img
-                  src={companyLogo}
-                  alt="Logo empresa"
-                  className="h-full w-full object-contain p-1.5"
-                  onError={(e) => {
-                    // Si falla la carga, ocultar el logo y mostrar el icono
-                    e.currentTarget.style.display = 'none'
-                    const parent = e.currentTarget.parentElement
-                    if (parent) {
-                      parent.innerHTML = '<div class="flex h-full w-full items-center justify-center"><svg class="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div>'
-                    }
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-                <Clock className="h-5 w-5 text-white" />
-              </div>
-            )}
-            <div className="min-w-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+              <Clock className="h-5 w-5 text-white" />
+            </div>
+            <div>
               <h1 className="text-lg font-bold text-white">Control de Horas</h1>
-              <p className="text-xs text-white/80 truncate max-w-[200px]">{profile.full_name}</p>
+              <p className="text-xs text-white/80">{profile.full_name}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -333,7 +281,7 @@ export default function EmployeePage() {
 
           <TabsContent value="settings" className="mt-4 sm:mt-6">
             <div className="flex flex-col gap-4">
-              {Capacitor.isNativePlatform() ? <FCMNativeInitializer /> : <FCMTokenManager />}
+              {Capacitor.isNativePlatform() ? <FCMNativeInitializer mode="full" /> : <FCMTokenManager />}
               <WhatsAppReminderSettings userId={user.id} />
             </div>
           </TabsContent>

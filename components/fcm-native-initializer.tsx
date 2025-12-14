@@ -5,58 +5,68 @@ import { Capacitor } from "@capacitor/core"
 import { fcmNative } from "@/lib/fcm-native"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Bell, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Bell, CheckCircle2, AlertCircle } from "lucide-react"
 import { createBrowserClient } from "@supabase/ssr"
 
-export function FCMNativeInitializer() {
+interface FCMNativeInitializerProps {
+  mode?: "full" | "headless"
+}
+
+export function FCMNativeInitializer({ mode = "full" }: FCMNativeInitializerProps) {
   const [isNative, setIsNative] = useState(false)
   const [isEnabled, setIsEnabled] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [statusMessage, setStatusMessage] = useState("")
 
+  console.log("[v0] FCMNativeInitializer - Inicializando con mode:", mode)
+
   useEffect(() => {
+    console.log("[v0] FCMNativeInitializer - useEffect ejecutándose")
+
     const checkPlatform = async () => {
       const native = Capacitor.isNativePlatform()
+      const platform = Capacitor.getPlatform()
+
+      console.log("[v0] FCMNativeInitializer - Platform check:", {
+        isNative: native,
+        platform: platform,
+      })
+
       setIsNative(native)
-      
+
       if (native) {
+        console.log("[v0] FCMNativeInitializer - Es plataforma nativa, inicializando...")
+
         // Inicializar listeners
         await fcmNative.initialize()
-        
+        console.log("[v0] FCMNativeInitializer - fcmNative.initialize() completado")
+
         // Verificar si ya tenemos permisos y registrar automáticamente
-        // Esto es clave para que funcione sin intervención del usuario si ya aceptó antes
         try {
-           // @ts-ignore - Capacitor types might be missing checkPermissions
-           const { PushNotifications } = await import("@capacitor/push-notifications")
-           const permStatus = await PushNotifications.checkPermissions()
-           
-          if (permStatus.receive === 'granted') {
+          const { PushNotifications } = await import("@capacitor/push-notifications")
+          console.log("[v0] FCMNativeInitializer - PushNotifications importado")
+
+          const permStatus = await PushNotifications.checkPermissions()
+          console.log("[v0] FCMNativeInitializer - Estado de permisos:", JSON.stringify(permStatus))
+
+          if (permStatus.receive === "granted") {
+            console.log("[v0] FCMNativeInitializer - Permisos concedidos, registrando...")
+            setIsEnabled(true)
             await PushNotifications.register()
             setStatusMessage("Permisos ya concedidos. Registrando...")
-            // Verificar si el token se guardó correctamente después de un breve delay
-            setTimeout(async () => {
-              try {
-                const supabase = createBrowserClient(
-                  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-                  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-                )
-                const { data: { user } } = await supabase.auth.getUser()
-                if (user) {
-                  const { data: tokens } = await supabase
-                    .from("fcm_tokens")
-                    .select("token")
-                    .eq("user_id", user.id)
-                    .eq("is_active", true)
-                    .limit(1)
-                  if (tokens && tokens.length > 0) {
-                    setIsEnabled(true)
-                    setStatusMessage("Notificaciones activas")
-                  }
-                }
-              } catch (e) {
-                console.error("Error verificando token:", e)
+          } else if (permStatus.receive === "prompt" || permStatus.receive === "prompt-with-rationale") {
+            // But usually better to let user click. However, if headless, we might want to trigger it if appropriate
+            // For now, in headless mode, we won't force-prompt to avoid annoyance unless explicitly asked.
+            // But user said "it doesn't ask". So maybe we SHOULD prompt once.
+
+            // Let's try to request it automatically if in headless mode to ensure they get the popup
+            if (mode === "headless") {
+              console.log("[v0] FCMNativeInitializer - Solicitando permisos FCM automáticamente en modo headless...")
+              const result = await PushNotifications.requestPermissions()
+              if (result.receive === "granted") {
+                await PushNotifications.register()
               }
-            }, 2000)
+            }
           }
         } catch (e) {
           console.error("Error checking permissions:", e)
@@ -65,7 +75,7 @@ export function FCMNativeInitializer() {
     }
 
     checkPlatform()
-  }, [])
+  }, [mode])
 
   // Escuchar cambios de auth para re-registrar el token cuando el usuario hace login
   useEffect(() => {
@@ -73,95 +83,85 @@ export function FCMNativeInitializer() {
 
     const supabase = createBrowserClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     )
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
-        console.log("[v0] Usuario logueado en nativo, intentando registrar token FCM...")
-        // Intentar guardar token pendiente si existe
-        await fcmNative.retryPendingToken()
-        
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && session?.user) {
+        console.log("[v0] FCMNativeInitializer - Usuario logueado en nativo, intentando registrar token FCM...")
+
+        // Intentar guardar cualquier token pendiente primero
+        await fcmNative.retrySaveToken()
+
         // Si ya tenemos permisos, forzar el registro de nuevo para asegurar que se guarde con el usuario actual
         try {
-           const { PushNotifications } = await import("@capacitor/push-notifications")
-           const permStatus = await PushNotifications.checkPermissions()
-           if (permStatus.receive === 'granted') {
-             await PushNotifications.register()
-           }
+          const { PushNotifications } = await import("@capacitor/push-notifications")
+          const permStatus = await PushNotifications.checkPermissions()
+          if (permStatus.receive === "granted") {
+            await PushNotifications.register()
+          }
         } catch (e) {
           console.error("Error re-registering on auth change:", e)
         }
       }
     })
 
-    // Escuchar evento cuando el token se guarda exitosamente
-    const handleTokenSaved = () => {
-      console.log("[v0] Token FCM guardado, actualizando estado...")
-      setIsEnabled(true)
-      setStatusMessage("Dispositivo registrado correctamente")
-    }
-
-    window.addEventListener('fcm-token-saved', handleTokenSaved)
-
     return () => {
       subscription.unsubscribe()
-      window.removeEventListener('fcm-token-saved', handleTokenSaved)
     }
   }, [isNative])
 
   const handleEnableNotifications = async () => {
+    console.log("[v0] FCMNativeInitializer - handleEnableNotifications llamado")
     setIsLoading(true)
     setStatusMessage("Solicitando permisos...")
-    try {
-      await fcmNative.initialize()
 
+    try {
+      console.log("[v0] FCMNativeInitializer - Llamando a fcmNative.initialize()...")
+      await fcmNative.initialize()
+      console.log("[v0] FCMNativeInitializer - initialize completado")
+
+      console.log("[v0] FCMNativeInitializer - Llamando a fcmNative.requestPermission()...")
       const granted = await fcmNative.requestPermission()
+      console.log("[v0] FCMNativeInitializer - requestPermission resultado:", granted)
+
       setIsEnabled(granted)
 
       if (granted) {
         setStatusMessage("¡Notificaciones activadas correctamente!")
-        console.log("[v0] Notificaciones push nativas habilitadas")
-        // Verificar si el token se guardó correctamente después de un breve delay
-        setTimeout(async () => {
-          try {
-            const supabase = createBrowserClient(
-              process.env.NEXT_PUBLIC_SUPABASE_URL!,
-              process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-            )
-            const { data: { user } } = await supabase.auth.getUser()
-            if (user) {
-              const { data: tokens } = await supabase
-                .from("fcm_tokens")
-                .select("token")
-                .eq("user_id", user.id)
-                .eq("is_active", true)
-                .limit(1)
-              if (tokens && tokens.length > 0) {
-                setIsEnabled(true)
-                setStatusMessage("Dispositivo registrado correctamente")
-              } else {
-                setStatusMessage("Esperando registro del token...")
-              }
-            }
-          } catch (e) {
-            console.error("Error verificando token:", e)
-          }
-        }, 2000)
+        console.log("[v0] FCMNativeInitializer - Notificaciones push nativas habilitadas")
       } else {
         setStatusMessage("Permisos denegados. Ve a ajustes para activarlos.")
+        console.log("[v0] FCMNativeInitializer - Permisos denegados por el usuario")
       }
     } catch (error) {
-      console.error("[v0] Error al habilitar notificaciones:", error)
+      console.error("[v0] FCMNativeInitializer - Error al habilitar notificaciones:", error)
       setStatusMessage("Error al activar. Inténtalo de nuevo.")
     } finally {
       setIsLoading(false)
     }
   }
 
+  console.log("[v0] FCMNativeInitializer - Render con estado:", {
+    isNative,
+    mode,
+    isEnabled,
+    isLoading,
+  })
+
   if (!isNative) {
+    console.log("[v0] FCMNativeInitializer - No es nativo, retornando null")
     return null
   }
+
+  if (mode === "headless") {
+    console.log("[v0] FCMNativeInitializer - Modo headless, retornando null")
+    return null
+  }
+
+  console.log("[v0] FCMNativeInitializer - Renderizando UI completa")
 
   return (
     <Card className="mb-6 border-blue-100 shadow-sm">
@@ -170,9 +170,7 @@ export function FCMNativeInitializer() {
           <Bell className="h-5 w-5 text-blue-600" />
           Notificaciones Push
         </CardTitle>
-        <CardDescription>
-          Estado: {isEnabled ? "Activo" : "Inactivo"}
-        </CardDescription>
+        <CardDescription>Estado: {isEnabled ? "Activo" : "Inactivo"}</CardDescription>
       </CardHeader>
       <CardContent>
         {isEnabled ? (
@@ -193,10 +191,10 @@ export function FCMNativeInitializer() {
                 Es necesario activar las notificaciones para recibir alertas de fichajes en este dispositivo.
               </p>
             </div>
-            
-            <Button 
-              onClick={handleEnableNotifications} 
-              disabled={isLoading} 
+
+            <Button
+              onClick={handleEnableNotifications}
+              disabled={isLoading}
               className="w-full bg-blue-600 hover:bg-blue-700"
             >
               {isLoading ? (
@@ -209,9 +207,7 @@ export function FCMNativeInitializer() {
               )}
             </Button>
             {statusMessage && (
-              <p className="text-xs text-center text-muted-foreground animate-pulse">
-                {statusMessage}
-              </p>
+              <p className="text-xs text-center text-muted-foreground animate-pulse">{statusMessage}</p>
             )}
           </div>
         )}

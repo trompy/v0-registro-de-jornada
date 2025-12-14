@@ -26,6 +26,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [workCenter, setWorkCenter] = useState<any>(null)
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [isVerifyingLocation, setIsVerifyingLocation] = useState(false)
+  const [todayHoliday, setTodayHoliday] = useState<{ name: string; allowWork: boolean } | null>(null)
+
+  const SCHEDULE_TOLERANCE_MINUTES = 60
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -52,7 +55,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     if (!companyId) return
 
     const supabase = createClient()
-    console.log("[v0] Setting up realtime subscription for work_centers, company:", companyId)
 
     const channel = supabase
       .channel("work-centers-changes")
@@ -65,7 +67,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           filter: `company_id=eq.${companyId}`,
         },
         (payload) => {
-          console.log("[v0] Work center updated, refreshing validation:", payload)
           checkScheduleAndLocation()
         },
       )
@@ -114,6 +115,75 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     return nearestCenter
   }
 
+  const isTimeWithinSchedule = (
+    currentTimeStr: string,
+    center: any,
+  ): { allowed: boolean; message?: string; shiftType?: string; scheduledStart?: string; scheduledEnd?: string } => {
+    const timeToMinutes = (timeStr: string): number => {
+      const [hours, minutes] = timeStr.split(":").map(Number)
+      return hours * 60 + minutes
+    }
+
+    const currentMinutes = timeToMinutes(currentTimeStr)
+
+    const checkRange = (startStr: string, endStr: string, type: string) => {
+      const start = timeToMinutes(startStr)
+      const end = timeToMinutes(endStr)
+
+      const tolerance = SCHEDULE_TOLERANCE_MINUTES
+
+      if (start < end) {
+        const validStart = start - tolerance
+        const validEnd = end + tolerance
+
+        if (currentMinutes >= validStart && currentMinutes <= validEnd) {
+          return true
+        }
+      } else {
+        const validStart = start - tolerance
+        const validEnd = end + tolerance
+
+        if (currentMinutes >= validStart || currentMinutes <= validEnd) {
+          return true
+        }
+      }
+      return false
+    }
+
+    if (center.shift_type === "single") {
+      if (checkRange(center.morning_start, center.morning_end, "único")) {
+        return {
+          allowed: true,
+          shiftType: "morning",
+          scheduledStart: center.morning_start,
+          scheduledEnd: center.morning_end,
+        }
+      }
+    } else {
+      if (checkRange(center.morning_start, center.morning_end, "mañana")) {
+        return {
+          allowed: true,
+          shiftType: "morning",
+          scheduledStart: center.morning_start,
+          scheduledEnd: center.morning_end,
+        }
+      }
+
+      if (center.afternoon_start && center.afternoon_end) {
+        if (checkRange(center.afternoon_start, center.afternoon_end, "tarde")) {
+          return {
+            allowed: true,
+            shiftType: "afternoon",
+            scheduledStart: center.afternoon_start,
+            scheduledEnd: center.afternoon_end,
+          }
+        }
+      }
+    }
+
+    return { allowed: false }
+  }
+
   const checkScheduleAndLocation = async () => {
     setIsVerifyingLocation(true)
     try {
@@ -142,6 +212,21 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       setWorkCenter(nearestCenter)
 
+      const { data: profile } = await createClient().from("profiles").select("company_id").eq("id", userId).single()
+      if (profile?.company_id) {
+        const holidayInfo = await checkIfHolidayToday(profile.company_id)
+        setTodayHoliday(holidayInfo)
+
+        if (holidayInfo && !holidayInfo.allowWork) {
+          setValidationStatus({
+            distance: false,
+            schedule: false,
+            message: `Hoy es festivo: ${holidayInfo.name}. No se puede fichar. Contacta con tu administrador si necesitas trabajar.`,
+          })
+          return
+        }
+      }
+
       const isWithinDistance = nearestCenter.distance <= nearestCenter.max_distance_meters
 
       const now = new Date()
@@ -149,32 +234,8 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const currentMinute = now.getMinutes().toString().padStart(2, "0")
       const currentTimeStr = `${currentHour}:${currentMinute}`
 
-      const timeToMinutes = (timeStr: string): number => {
-        const [hours, minutes] = timeStr.split(":").map(Number)
-        return hours * 60 + minutes
-      }
-
-      const currentMinutes = timeToMinutes(currentTimeStr)
-      let isWithinSchedule = false
-
-      if (nearestCenter.shift_type === "single") {
-        const startMinutes = timeToMinutes(nearestCenter.morning_start)
-        const endMinutes = timeToMinutes(nearestCenter.morning_end)
-        isWithinSchedule = currentMinutes >= startMinutes && currentMinutes <= endMinutes
-      } else {
-        const morningStartMinutes = timeToMinutes(nearestCenter.morning_start)
-        const morningEndMinutes = timeToMinutes(nearestCenter.morning_end)
-        const inMorningShift = currentMinutes >= morningStartMinutes && currentMinutes <= morningEndMinutes
-
-        let inAfternoonShift = false
-        if (nearestCenter.afternoon_start && nearestCenter.afternoon_end) {
-          const afternoonStartMinutes = timeToMinutes(nearestCenter.afternoon_start)
-          const afternoonEndMinutes = timeToMinutes(nearestCenter.afternoon_end)
-          inAfternoonShift = currentMinutes >= afternoonStartMinutes && currentMinutes <= afternoonEndMinutes
-        }
-
-        isWithinSchedule = inMorningShift || inAfternoonShift
-      }
+      const scheduleCheck = isTimeWithinSchedule(currentTimeStr, nearestCenter)
+      const isWithinSchedule = scheduleCheck.allowed
 
       const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
       const currentDay = dayNames[now.getDay()]
@@ -203,14 +264,15 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           message: `Fuera del horario de ${nearestCenter.name}. Hora actual: ${currentTimeStr}. Horario: ${scheduleMsg}`,
         })
       } else {
+        const holidayMsg = todayHoliday?.allowWork ? ` (Festivo: ${todayHoliday.name} - Trabajo permitido)` : ""
         setValidationStatus({
           distance: true,
           schedule: true,
-          message: `Puedes fichar en ${nearestCenter.name}. Estás a ${Math.round(nearestCenter.distance)}m del centro`,
+          message: `Puedes fichar en ${nearestCenter.name}. Estás a ${Math.round(nearestCenter.distance)}m del centro${holidayMsg}`,
         })
       }
     } catch (error) {
-      console.error("[v0] Error verificando horario y ubicación:", error)
+      console.error("Error verificando horario y ubicación:", error)
       setValidationStatus({
         distance: false,
         schedule: false,
@@ -222,7 +284,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
-    const R = 6371000 // Radio de la Tierra en metros
+    const R = 6371000
     const dLat = ((lat2 - lat1) * Math.PI) / 180
     const dLon = ((lon2 - lon1) * Math.PI) / 180
     const a =
@@ -246,9 +308,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           longitude: position.coords.longitude,
         }
       }
-    } catch (capacitorError) {
-      console.log("[v0] Capacitor Geolocation no disponible, usando API del navegador")
-    }
+    } catch (capacitorError) {}
 
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
@@ -275,18 +335,23 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
   const notifyAdmins = async (action: "clock_in" | "clock_out") => {
     try {
-      // En app móvil, las notificaciones se manejan de otra manera
-      if (Capacitor.isNativePlatform()) {
+      console.log("[v0] 🔔 Iniciando notificación a administradores:", action)
+      const supabase = createClient()
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("full_name, company_id")
+        .eq("id", userId)
+        .single()
+
+      if (!profile) {
+        console.log("[v0] ⚠️ No se encontró perfil del usuario")
         return
       }
 
-      const supabase = createClient()
+      console.log("[v0] Perfil encontrado:", profile.full_name, "Company:", profile.company_id)
 
-      const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", userId).single()
-
-      if (!profile) return
-
-      await fetch("/api/notify-admin-clock", {
+      const response = await fetch("/api/notify-admin-clock", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -296,10 +361,20 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           employeeName: profile.full_name,
           action,
           timestamp: new Date().toISOString(),
+          companyId: profile.company_id,
         }),
       })
+
+      const result = await response.json()
+      console.log("[v0] Respuesta de API notify-admin-clock:", result)
+
+      if (!result.success) {
+        console.error("[v0] ❌ Error en notificación:", result.message)
+      } else {
+        console.log("[v0] ✅ Notificación enviada correctamente")
+      }
     } catch (error) {
-      console.error("[v0] Error notificando a administradores:", error)
+      console.error("[v0] ❌ Error notificando a administradores:", error)
     }
   }
 
@@ -308,16 +383,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       setLoading(true)
       setLocationError(null)
 
-      if (!validationStatus?.schedule || !validationStatus?.distance) {
-        toast.error("No puedes fichar ahora", {
-          description: validationStatus?.message || "Verifica tu ubicación y el horario",
-        })
-        setLoading(false)
-        return
-      }
-
       const position = await getCurrentPosition()
-
       const nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
       if (!nearestCenter) {
@@ -336,39 +402,23 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         return
       }
 
+      const holidayInfo = await checkIfHolidayToday(profile.company_id)
+      if (holidayInfo && !holidayInfo.allowWork) {
+        toast.error("No puedes fichar en día festivo", {
+          description: `Hoy es festivo: ${holidayInfo.name}. Contacta con tu administrador si necesitas trabajar.`,
+        })
+        setLoading(false)
+        return
+      }
+
       const now = new Date()
       const currentHour = now.getHours().toString().padStart(2, "0")
       const currentMinute = now.getMinutes().toString().padStart(2, "0")
       const currentTimeStr = `${currentHour}:${currentMinute}`
 
-      const timeToMinutes = (timeStr: string): number => {
-        const [hours, minutes] = timeStr.split(":").map(Number)
-        return hours * 60 + minutes
-      }
+      const scheduleCheck = isTimeWithinSchedule(currentTimeStr, nearestCenter)
 
-      const currentMinutes = timeToMinutes(currentTimeStr)
-      let isWithinSchedule = false
-
-      if (nearestCenter.shift_type === "single") {
-        const startMinutes = timeToMinutes(nearestCenter.morning_start)
-        const endMinutes = timeToMinutes(nearestCenter.morning_end)
-        isWithinSchedule = currentMinutes >= startMinutes && currentMinutes <= endMinutes
-      } else {
-        const morningStartMinutes = timeToMinutes(nearestCenter.morning_start)
-        const morningEndMinutes = timeToMinutes(nearestCenter.morning_end)
-        const inMorningShift = currentMinutes >= morningStartMinutes && currentMinutes <= morningEndMinutes
-
-        let inAfternoonShift = false
-        if (nearestCenter.afternoon_start && nearestCenter.afternoon_end) {
-          const afternoonStartMinutes = timeToMinutes(nearestCenter.afternoon_start)
-          const afternoonEndMinutes = timeToMinutes(nearestCenter.afternoon_end)
-          inAfternoonShift = currentMinutes >= afternoonStartMinutes && currentMinutes <= afternoonEndMinutes
-        }
-
-        isWithinSchedule = inMorningShift || inAfternoonShift
-      }
-
-      if (!isWithinSchedule) {
+      if (!scheduleCheck.allowed) {
         const scheduleMsg =
           nearestCenter.shift_type === "single"
             ? `${nearestCenter.morning_start} - ${nearestCenter.morning_end}`
@@ -390,28 +440,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         return
       }
 
-      const clockInHour = now.getHours()
-      const isMorningShift = clockInHour < 14
-
-      let scheduledShiftStart: string
-      let scheduledShiftEnd: string
-      let shiftType: string
-
-      if (nearestCenter.shift_type === "single") {
-        scheduledShiftStart = nearestCenter.morning_start
-        scheduledShiftEnd = nearestCenter.morning_end
-        shiftType = "morning"
-      } else {
-        if (isMorningShift) {
-          scheduledShiftStart = nearestCenter.morning_start
-          scheduledShiftEnd = nearestCenter.morning_end
-          shiftType = "morning"
-        } else {
-          scheduledShiftStart = nearestCenter.afternoon_start || nearestCenter.morning_start
-          scheduledShiftEnd = nearestCenter.afternoon_end || nearestCenter.morning_end
-          shiftType = "afternoon"
-        }
-      }
+      const { shiftType, scheduledStart, scheduledEnd } = scheduleCheck
 
       const { error } = await supabase.from("time_records").insert({
         user_id: userId,
@@ -420,21 +449,20 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         clock_in_time: new Date().toISOString(),
         clock_in_latitude: position.latitude,
         clock_in_longitude: position.longitude,
-        scheduled_shift_start: scheduledShiftStart,
-        scheduled_shift_end: scheduledShiftEnd,
+        scheduled_shift_start: scheduledStart,
+        scheduled_shift_end: scheduledEnd,
         shift_type: shiftType,
       })
 
       if (error) throw error
 
-      await notifyAdmins("clock_in")
-
+      const holidayMsg = holidayInfo?.allowWork ? ` (festivo: ${holidayInfo.name})` : ""
       toast.success("Entrada fichada correctamente", {
-        description: `Fichado en ${nearestCenter.name}`,
+        description: `Fichado en ${nearestCenter.name}${holidayMsg}`,
       })
       onClockChange()
     } catch (error: any) {
-      console.error("[v0] Error al fichar entrada:", error)
+      console.error("Error al fichar entrada:", error)
       if (error.message?.includes("Geolocalización")) {
         setLocationError("No se pudo obtener la ubicación. Verifica los permisos de ubicación.")
         toast.error("Error de ubicación", {
@@ -478,14 +506,12 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       if (error) throw error
 
-      await notifyAdmins("clock_out")
-
       toast.success("Salida fichada correctamente", {
         description: calculatedHours ? `Tiempo trabajado: ${calculatedHours.toFixed(2)}h` : undefined,
       })
       onClockChange()
     } catch (error: any) {
-      console.error("[v0] Error al fichar salida:", error)
+      console.error("Error al fichar salida:", error)
       if (error.message?.includes("Geolocalización")) {
         setLocationError("No se pudo obtener la ubicación. Verifica los permisos de ubicación.")
         toast.error("Error de ubicación", {
@@ -516,6 +542,23 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     })
   }
 
+  const checkIfHolidayToday = async (companyId: string): Promise<{ name: string; allowWork: boolean } | null> => {
+    const supabase = createClient()
+    const today = new Date().toISOString().split("T")[0] // YYYY-MM-DD format
+
+    const { data: holiday } = await supabase
+      .from("holidays")
+      .select("name, allow_work")
+      .eq("company_id", companyId)
+      .eq("date", today)
+      .maybeSingle()
+
+    if (holiday) {
+      return { name: holiday.name, allowWork: holiday.allow_work || false }
+    }
+    return null
+  }
+
   return (
     <Card className="shadow-lg">
       <CardHeader className="bg-gradient-to-r from-blue-600 to-cyan-500 text-white">
@@ -530,7 +573,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           <div className="text-5xl font-bold text-blue-600 tabular-nums">{formatTime(currentTime)}</div>
         </div>
 
-        {validationStatus && (
+        {!activeRecord && validationStatus && (
           <div
             className={`rounded-lg border-2 p-4 ${
               validationStatus.distance && validationStatus.schedule
@@ -547,9 +590,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
               <div className="flex-1">
                 <div className="font-semibold text-sm">
                   {validationStatus.distance && validationStatus.schedule
-                    ? activeRecord
-                      ? "Ubicación verificada"
-                      : "Listo para fichar"
+                    ? "Listo para fichar"
                     : "No puedes fichar ahora"}
                 </div>
                 <div
@@ -559,31 +600,29 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
                 >
                   {validationStatus.message}
                 </div>
-                {!activeRecord && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={checkScheduleAndLocation}
-                    disabled={isVerifyingLocation}
-                    className={`mt-3 w-full ${
-                      validationStatus.distance && validationStatus.schedule
-                        ? "border-green-300 text-green-700 hover:bg-green-100 hover:text-green-800"
-                        : "border-orange-300 text-orange-700 hover:bg-orange-100 hover:text-orange-800"
-                    }`}
-                  >
-                    {isVerifyingLocation ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Verificando ubicación...
-                      </>
-                    ) : (
-                      <>
-                        <MapPin className="mr-2 h-4 w-4" />
-                        Verificar ubicación ahora
-                      </>
-                    )}
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkScheduleAndLocation}
+                  disabled={isVerifyingLocation}
+                  className={`mt-3 w-full ${
+                    validationStatus.distance && validationStatus.schedule
+                      ? "border-green-300 text-green-700 hover:bg-green-100 hover:text-green-800"
+                      : "border-orange-300 text-orange-700 hover:bg-orange-100 hover:text-orange-800"
+                  }`}
+                >
+                  {isVerifyingLocation ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Verificando ubicación...
+                    </>
+                  ) : (
+                    <>
+                      <MapPin className="mr-2 h-4 w-4" />
+                      Verificar ubicación ahora
+                    </>
+                  )}
+                </Button>
               </div>
             </div>
           </div>
@@ -631,66 +670,26 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
                 </>
               )}
             </Button>
-
-            <Button
-              variant="outline"
-              onClick={checkScheduleAndLocation}
-              disabled={isVerifyingLocation}
-              className="w-full border-blue-300 text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-            >
-              {isVerifyingLocation ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Verificando ubicación...
-                </>
-              ) : (
-                <>
-                  <MapPin className="mr-2 h-4 w-4" />
-                  Verificar ubicación ahora
-                </>
-              )}
-            </Button>
           </div>
         ) : (
-          <div className="space-y-3">
-            <Button
-              onClick={handleClockIn}
-              disabled={loading || !validationStatus?.schedule || !validationStatus?.distance}
-              className="w-full bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600"
-              size="lg"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  Fichando entrada...
-                </>
-              ) : (
-                <>
-                  <LogIn className="mr-2 h-5 w-5" />
-                  Fichar Entrada
-                </>
-              )}
-            </Button>
-
-            <Button
-              variant="outline"
-              onClick={checkScheduleAndLocation}
-              disabled={isVerifyingLocation}
-              className="w-full border-blue-300 text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-            >
-              {isVerifyingLocation ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Verificando ubicación...
-                </>
-              ) : (
-                <>
-                  <MapPin className="mr-2 h-4 w-4" />
-                  Verificar ubicación ahora
-                </>
-              )}
-            </Button>
-          </div>
+          <Button
+            onClick={handleClockIn}
+            disabled={loading || !validationStatus?.schedule || !validationStatus?.distance}
+            className="w-full bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600"
+            size="lg"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                Fichando entrada...
+              </>
+            ) : (
+              <>
+                <LogIn className="mr-2 h-5 w-5" />
+                Fichar Entrada
+              </>
+            )}
+          </Button>
         )}
       </CardContent>
     </Card>

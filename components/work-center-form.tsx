@@ -11,8 +11,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Plus, MapPin, Navigation, Map } from 'lucide-react'
 import { LocationMap } from "@/components/location-map"
-import { LocationMapMaplibre } from "@/components/location-map-maplibre"
-import { Capacitor } from "@capacitor/core"
 
 interface WorkCenterFormProps {
   onSuccess: () => void
@@ -350,46 +348,18 @@ export function WorkCenterForm({ onSuccess }: WorkCenterFormProps) {
 
           {/* Método: Mapa */}
           <TabsContent value="map" className="space-y-4">
-            <div 
-              className="rounded-lg border p-1" 
-              style={{ 
-                height: '400px',
-                minHeight: '400px',
-                maxHeight: '400px',
-                position: 'relative',
-                overflow: 'hidden'
+            <LocationMap 
+              onLocationSelect={(lat, lng, address) => {
+                setFormData(prev => ({
+                  ...prev,
+                  latitude: lat.toString(),
+                  longitude: lng.toString(),
+                  address: address
+                }))
               }}
-            >
-              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
-                <LocationMapMaplibre
-                  key={`new-map-maplibre-${locationMethod}`}
-                  initialLat={formData.latitude ? parseFloat(formData.latitude) : undefined}
-                  initialLng={formData.longitude ? parseFloat(formData.longitude) : undefined}
-                  onLocationSelect={(lat, lng, address) => {
-                    setFormData(prev => ({
-                      ...prev,
-                      latitude: lat.toString(),
-                      longitude: lng.toString(),
-                      address: address
-                    }))
-                  }}
-                />
-              ) : (
-                <LocationMap 
-                  key={`new-map-${locationMethod}`}
-                  initialLat={formData.latitude ? parseFloat(formData.latitude) : undefined}
-                  initialLng={formData.longitude ? parseFloat(formData.longitude) : undefined}
-                  onLocationSelect={(lat, lng, address) => {
-                    setFormData(prev => ({
-                      ...prev,
-                      latitude: lat.toString(),
-                      longitude: lng.toString(),
-                      address: address
-                    }))
-                  }}
-                />
-              )}
-            </div>
+              initialLat={formData.latitude ? parseFloat(formData.latitude) : undefined}
+              initialLng={formData.longitude ? parseFloat(formData.longitude) : undefined}
+            />
             
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">

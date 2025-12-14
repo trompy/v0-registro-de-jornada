@@ -25,39 +25,20 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
     try {
       const supabase = createClient()
 
-      // Agregar timeout para evitar carga infinita
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("Timeout cargando empresas")), 15000)
-      )
-
-      const userPromise = supabase.auth.getUser()
       const {
         data: { user },
-        error: userError
-      } = await Promise.race([userPromise, timeoutPromise]) as any
-
-      if (userError) {
-        console.error("[v0] Error obteniendo usuario:", userError)
-        setIsLoading(false)
-        return
-      }
+      } = await supabase.auth.getUser()
 
       if (!user) {
-        console.log("[v0] No hay usuario autenticado")
         setIsLoading(false)
         return
       }
 
-      const profilesPromise = supabase
+      const { data: profiles, error } = await supabase
         .from("profiles")
         .select("company_id, role, companies!inner(id, company_name)")
         .eq("id", user.id)
         .eq("is_active", true)
-
-      const { data: profiles, error } = await Promise.race([
-        profilesPromise,
-        timeoutPromise
-      ]) as any
 
       if (error) {
         console.error("[v0] Error cargando empresas del usuario:", error)
@@ -66,7 +47,6 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       }
 
       if (!profiles || profiles.length === 0) {
-        console.log("[v0] No se encontraron perfiles activos para el usuario")
         setIsLoading(false)
         return
       }
@@ -90,18 +70,9 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       }
 
       setIsLoading(false)
-    } catch (error: any) {
+    } catch (error) {
       console.error("[v0] Error en loadUserCompanies:", error)
-      // Asegurar que siempre se quite el loading, incluso si hay error
       setIsLoading(false)
-      
-      // Si es un error de timeout, intentar recargar después de un momento
-      if (error?.message?.includes("Timeout")) {
-        console.log("[v0] Timeout detectado, reintentando en 2 segundos...")
-        setTimeout(() => {
-          loadUserCompanies()
-        }, 2000)
-      }
     }
   }
 

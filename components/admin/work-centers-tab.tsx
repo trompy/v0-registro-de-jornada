@@ -19,13 +19,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { MapPin, Plus, Trash2, Edit, Clock, Navigation, ArrowLeft, Map, List } from "lucide-react"
+import { MapPin, Plus, Trash2, Edit, Clock, Navigation, ArrowLeft } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
-import { Capacitor } from "@capacitor/core"
 import { LocationMap } from "@/components/location-map"
-import { LocationMapMaplibre } from "@/components/location-map-maplibre"
-import { WorkCentersMap } from "@/components/admin/work-centers-map"
+import { AllCentersMap } from "@/components/all-centers-map" // Import new component
 
 interface WorkCenter {
   id: string
@@ -62,14 +60,13 @@ const DAYS_OF_WEEK = [
 ]
 
 export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
-  const [activeTab, setActiveTab] = useState<"list" | "add" | "location">("list")
+  const [activeTab, setActiveTab] = useState<"list" | "add" | "location" | "map-view">("list")
   const [localWorkCenters, setLocalWorkCenters] = useState<WorkCenter[]>(workCenters)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [editingCenter, setEditingCenter] = useState<WorkCenter | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isGeocodingAddress, setIsGeocodingAddress] = useState(false)
-  const [viewMode, setViewMode] = useState<"list" | "map">("list")
   const locationMethod = "map" // This is now controlled by the activeTab state, so this is unused.
   const router = useRouter()
 
@@ -211,8 +208,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
   }
 
   const handleMapLocationSelect = async (lat: number, lng: number, address?: string) => {
-    console.log("[v0] Ubicación seleccionada en mapa:", { lat, lng })
-
     if (address) {
       setFormData((prev) => ({
         ...prev,
@@ -236,7 +231,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         address: fetchedAddress,
       }))
     } catch (err) {
-      console.error("[v0] Error al obtener dirección:", err)
+      console.error("Error al obtener dirección:", err)
       setFormData((prev) => ({
         ...prev,
         latitude: lat,
@@ -248,7 +243,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
 
   const handleEditMapLocationSelect = async (lat: number, lng: number, address?: string) => {
     if (!editingCenter) return
-    console.log("[v0] Ubicación editada en mapa:", { lat, lng })
 
     if (address) {
       setEditingCenter((prev) =>
@@ -280,7 +274,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
           : null,
       )
     } catch (err) {
-      console.error("[v0] Error al obtener dirección (edit):", err)
+      console.error("Error al obtener dirección (edit):", err)
       setEditingCenter((prev) =>
         prev
           ? {
@@ -296,8 +290,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
 
   const handleAddCenter = async (e: React.FormEvent) => {
     e.preventDefault()
-
-    console.log("[v0] Iniciando creación de centro de trabajo", formData)
 
     if (!formData.name.trim()) {
       setError("Por favor, introduce un nombre para el centro de trabajo")
@@ -326,7 +318,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
       } = await supabase.auth.getUser()
 
       if (authError || !user) {
-        console.error("[v0] Error de autenticación:", authError)
+        console.error("Error de autenticación:", authError)
         throw new Error("Usuario no autenticado")
       }
 
@@ -337,20 +329,18 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         .single()
 
       if (profileError || !profile) {
-        console.error("[v0] Error al obtener perfil:", profileError)
+        console.error("Error al obtener perfil:", profileError)
         throw new Error("No se pudo obtener el perfil del usuario")
       }
 
       if (!profile.company_id) {
-        console.error("[v0] Perfil sin company_id:", profile)
+        console.error("Perfil sin company_id:", profile)
         throw new Error("Tu perfil no está asociado a ninguna empresa. Contacta al administrador.")
       }
 
       if (profile.role !== "admin") {
         throw new Error("Solo los administradores pueden crear centros de trabajo")
       }
-
-      console.log("[v0] Usuario autenticado:", { userId: user.id, companyId: profile.company_id, role: profile.role })
 
       const centerData: any = {
         name: formData.name.trim(),
@@ -377,12 +367,10 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         centerData.afternoon_end = null
       }
 
-      console.log("[v0] Datos a insertar:", centerData)
-
       const { data, error: insertError } = await supabase.from("work_centers").insert(centerData).select().single()
 
       if (insertError) {
-        console.error("[v0] Error detallado de Supabase:", {
+        console.error("Error detallado de Supabase:", {
           message: insertError.message,
           details: insertError.details,
           hint: insertError.hint,
@@ -401,8 +389,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         }
       }
 
-      console.log("[v0] Centro creado exitosamente:", data)
-
       if (data) {
         setLocalWorkCenters((prev) => [...prev, data as WorkCenter])
       }
@@ -415,7 +401,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
 
       alert("✅ Centro de trabajo creado exitosamente")
     } catch (err) {
-      console.error("[v0] Error al crear centro:", err)
+      console.error("Error al crear centro:", err)
       const errorMessage = err instanceof Error ? err.message : "Error desconocido al crear centro de trabajo"
       setError(errorMessage)
       alert(`❌ ${errorMessage}`)
@@ -427,8 +413,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
   const handleEditCenter = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingCenter) return
-
-    console.log("[v0] Iniciando actualización de centro de trabajo", editingCenter)
 
     setIsLoading(true)
     setError(null)
@@ -460,8 +444,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         updateData.afternoon_end = null
       }
 
-      console.log("[v0] Datos a actualizar:", updateData)
-
       const { data, error: updateError } = await supabase
         .from("work_centers")
         .update(updateData)
@@ -469,10 +451,8 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         .select()
         .single() // Added .single() to get object instead of array
 
-      console.log("[v0] Respuesta de actualización:", { data, error: updateError })
-
       if (updateError) {
-        console.error("[v0] Error detallado de Supabase:", {
+        console.error("Error detallado de Supabase:", {
           message: updateError.message,
           details: updateError.details,
           hint: updateError.hint,
@@ -483,8 +463,6 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         )
       }
 
-      console.log("[v0] Centro actualizado exitosamente:", data)
-
       if (data) {
         setLocalWorkCenters((prev) => prev.map((center) => (center.id === data.id ? (data as WorkCenter) : center)))
       }
@@ -493,7 +471,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
       setEditingCenter(null)
       router.refresh()
     } catch (err) {
-      console.error("[v0] Error al actualizar centro:", err)
+      console.error("Error al actualizar centro:", err)
       setError(err instanceof Error ? err.message : "Error al actualizar centro de trabajo")
     } finally {
       setIsLoading(false)
@@ -514,7 +492,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
         .limit(1)
 
       if (checkError) {
-        console.error("[v0] Error al verificar registros:", checkError)
+        console.error("Error al verificar registros:", checkError)
         throw new Error("Error al verificar registros asociados")
       }
 
@@ -532,18 +510,16 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
       const { error: deleteError } = await supabase.from("work_centers").delete().eq("id", centerId)
 
       if (deleteError) {
-        console.error("[v0] Error al eliminar centro:", deleteError)
+        console.error("Error al eliminar centro:", deleteError)
         throw new Error(`Error al eliminar el centro: ${deleteError.message}`)
       }
-
-      console.log("[v0] Centro eliminado exitosamente")
 
       setLocalWorkCenters((prev) => prev.filter((center) => center.id !== centerId))
 
       setError(null)
       router.refresh()
     } catch (err) {
-      console.error("[v0] Error en handleDeleteCenter:", err)
+      console.error("Error en handleDeleteCenter:", err)
       const errorMsg = err instanceof Error ? err.message : "Error al eliminar centro de trabajo"
       setError(errorMsg)
       alert(errorMsg)
@@ -565,98 +541,57 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
     }
   }
 
-  console.log("[v0] WorkCentersTab renderizado con:", {
-    cantidadCentros: localWorkCenters.length, // Log local state length
-    centros: localWorkCenters.map((c) => ({ id: c.id, name: c.name, is_active: c.is_active })), // Log local state
-  })
-
   return (
     <div className="space-y-4">
       {/* Header with actions */}
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+      <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Centros de Trabajo</h2>
-          <p className="text-muted-foreground text-sm">Gestiona las ubicaciones donde los empleados pueden fichar</p>
+          <p className="text-muted-foreground">Gestiona las ubicaciones donde los empleados pueden fichar</p>
         </div>
         {activeTab === "list" && (
-          <div className="flex flex-wrap gap-2">
-            <div className="flex gap-1 border rounded-lg p-1 bg-muted">
-              <Button
-                onClick={() => setViewMode("list")}
-                variant={viewMode === "list" ? "default" : "ghost"}
-                size="sm"
-                className="gap-1 sm:gap-2"
-              >
-                <List className="h-4 w-4" />
-                <span className="hidden sm:inline">Lista</span>
-              </Button>
-              <Button
-                onClick={() => setViewMode("map")}
-                variant={viewMode === "map" ? "default" : "ghost"}
-                size="sm"
-                className="gap-1 sm:gap-2"
-              >
-                <Map className="h-4 w-4" />
-                <span className="hidden sm:inline">Mapa</span>
-              </Button>
-            </div>
+          <div className="flex gap-2">
+            <Button onClick={() => setActiveTab("map-view")} variant="outline" className="gap-2">
+              <MapPin className="h-4 w-4" />
+              Ver Mapa
+            </Button>
             <Button
               onClick={() => {
                 resetForm()
                 setActiveTab("location")
               }}
               variant="outline"
-              size="sm"
-              className="gap-1 sm:gap-2"
+              className="gap-2"
             >
               <MapPin className="h-4 w-4" />
-              <span className="hidden sm:inline">Por Ubicación</span>
-              <span className="sm:hidden">Ubicación</span>
+              Por Ubicación
             </Button>
             <Button
               onClick={() => {
                 resetForm()
                 setActiveTab("add")
               }}
-              size="sm"
-              className="gap-1 sm:gap-2 bg-green-600 hover:bg-green-700"
+              className="bg-green-600 hover:bg-green-700"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">Nuevo Centro</span>
-              <span className="sm:hidden">Nuevo</span>
+              Nuevo Centro
             </Button>
           </div>
         )}
+        {activeTab !== "list" && (
+          <Button onClick={() => setActiveTab("list")} variant="ghost" className="gap-2">
+            <ArrowLeft className="h-4 w-4" />
+            Volver
+          </Button>
+        )}
       </div>
 
-      {/* LIST/MAP VIEW */}
+      {/* LIST VIEW */}
       {activeTab === "list" && (
-        <>
-          {viewMode === "map" ? (
-            <div 
-              className="h-[400px] w-full" 
-              style={{ 
-                minHeight: '400px',
-                height: '400px',
-                maxHeight: '400px',
-                position: 'relative',
-                overflow: 'hidden'
-              }}
-            >
-              <WorkCentersMap
-                key={`work-centers-map-${viewMode}-${localWorkCenters.length}`}
-                workCenters={localWorkCenters}
-                onCenterClick={(center) => {
-                  setEditingCenter(center)
-                  setIsEditDialogOpen(true)
-                }}
-              />
-            </div>
-          ) : (
-            <Card>
-              <CardContent className="p-6">
-                <div className="space-y-3">
-                  {localWorkCenters.length === 0 ? ( // Use localWorkCenters instead of workCenters
+        <Card>
+          <CardContent className="p-6">
+            <div className="space-y-3">
+              {localWorkCenters.length === 0 ? ( // Use localWorkCenters instead of workCenters
                 <div className="rounded-lg border-2 border-dashed p-8 text-center">
                   <MapPin className="mx-auto h-12 w-12 text-muted-foreground" />
                   <h3 className="mt-4 font-semibold">No hay centros de trabajo</h3>
@@ -671,36 +606,36 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                   ) => (
                     <div
                       key={center.id}
-                      className={`flex flex-col sm:flex-row items-start sm:justify-between gap-3 rounded-lg border p-3 sm:p-4 transition-colors ${
+                      className={`flex items-start justify-between rounded-lg border p-4 transition-colors ${
                         center.is_active ? "bg-card hover:bg-accent/50" : "bg-muted/50"
                       }`}
                     >
-                      <div className="flex items-start gap-3 flex-1 min-w-0">
-                        <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-green-100 flex-shrink-0">
-                          <MapPin className="h-5 w-5 sm:h-6 sm:w-6 text-green-600" />
+                      <div className="flex items-start gap-4">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-100">
+                          <MapPin className="h-6 w-6 text-green-600" />
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <div className="font-semibold text-sm sm:text-base">{center.name}</div>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <div className="font-semibold">{center.name}</div>
                             {!center.is_active && (
                               <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">Inactivo</span>
                             )}
                           </div>
-                          <div className="mt-1 text-xs sm:text-sm text-muted-foreground line-clamp-2">{center.address}</div>
-                          <div className="mt-2 flex flex-wrap gap-2 sm:gap-3 text-xs">
+                          <div className="mt-1 text-sm text-muted-foreground">{center.address}</div>
+                          <div className="mt-2 flex flex-wrap gap-3 text-xs">
                             <div className="flex items-center gap-1">
-                              <Clock className="h-3 w-3 text-orange-600 flex-shrink-0" />
-                              <span className="text-muted-foreground truncate">{formatSchedule(center)}</span>
+                              <Clock className="h-3 w-3 text-orange-600" />
+                              <span className="text-muted-foreground">{formatSchedule(center)}</span>
                             </div>
                             <div className="flex items-center gap-1">
-                              <Navigation className="h-3 w-3 text-green-600 flex-shrink-0" />
+                              <Navigation className="h-3 w-3 text-green-600" />
                               <span className="text-muted-foreground">Radio: {center.max_distance_meters}m</span>
                             </div>
                           </div>
-                          <div className="mt-1 text-xs text-muted-foreground line-clamp-1">{formatDays(center.working_days)}</div>
+                          <div className="mt-1 text-xs text-muted-foreground">{formatDays(center.working_days)}</div>
                         </div>
                       </div>
-                      <div className="flex gap-2 w-full sm:w-auto justify-end sm:justify-start">
+                      <div className="flex gap-2">
                         <Button
                           variant="outline"
                           size="sm"
@@ -708,10 +643,10 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                             setEditingCenter(center)
                             setIsEditDialogOpen(true)
                           }}
-                          className="gap-1 sm:gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800 flex-1 sm:flex-initial"
+                          className="gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
                         >
                           <Edit className="h-4 w-4" />
-                          <span className="text-xs sm:text-sm">Editar</span>
+                          <span>Editar</span>
                         </Button>
 
                         <AlertDialog>
@@ -719,10 +654,10 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                             <Button
                               variant="outline"
                               size="sm"
-                              className="gap-1 sm:gap-2 text-destructive hover:bg-destructive/10 bg-transparent flex-1 sm:flex-initial"
+                              className="gap-2 text-destructive hover:bg-destructive/10 bg-transparent"
                             >
                               <Trash2 className="h-4 w-4" />
-                              <span className="hidden sm:inline text-xs sm:text-sm">Eliminar</span>
+                              <span className="hidden sm:inline">Eliminar</span>
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>
@@ -748,12 +683,10 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                     </div>
                   ),
                 )
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* ADD FORM TAB */}
@@ -764,7 +697,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
               <Button variant="ghost" size="icon" onClick={() => setActiveTab("list")}>
                 <ArrowLeft className="h-4 w-4" />
               </Button>
-              <CardTitle>Agregar Nuevo Centro</CardTitle>
+              <CardTitle>Nuevo Centro de Trabajo</CardTitle>
             </div>
             <CardDescription>Completa los detalles del centro de trabajo</CardDescription>
           </CardHeader>
@@ -782,22 +715,19 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
               </div>
 
               {/* Location Summary in Add Form */}
-              <div className="rounded-lg border p-4 space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <Label>Ubicación</Label>
-                    <p className="text-sm text-muted-foreground mt-1">{formData.address || "No seleccionada"}</p>
+              <div className="space-y-2">
+                <Label>Ubicación</Label>
+                <div className="rounded-md border p-1 bg-slate-50">
+                  <div className="h-[300px] w-full">
+                    <LocationMap
+                      onLocationSelect={(lat, lng, addr) => {
+                        setFormData((prev) => ({ ...prev, latitude: lat, longitude: lng, address: addr }))
+                      }}
+                      initialLat={formData.latitude || undefined}
+                      initialLng={formData.longitude || undefined}
+                    />
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setActiveTab("location")}>
-                    <MapPin className="h-4 w-4 mr-2" />
-                    Cambiar
-                  </Button>
                 </div>
-                {formData.latitude !== 0 && (
-                  <div className="text-xs text-muted-foreground font-mono">
-                    {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
-                  </div>
-                )}
               </div>
 
               <div className="space-y-2">
@@ -855,7 +785,7 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                       required
                     />
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-2">
                     <Label htmlFor="morning_end">
                       {formData.shift_type === "single" ? "Hora de Fin" : "Mañana - Fin"}
                     </Label>
@@ -941,294 +871,253 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
 
       {/* LOCATION MAP TAB */}
       {activeTab === "location" && (
-        <Card>
+        <Card className="h-[calc(100vh-12rem)] min-h-[500px]">
           <CardHeader>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="icon" onClick={() => setActiveTab("list")}>
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-              <CardTitle>Seleccionar Ubicación</CardTitle>
-            </div>
-            <CardDescription>
-              Busca la dirección o mueve el marcador en el mapa para ubicar el centro de trabajo
-            </CardDescription>
+            <CardTitle>Seleccionar Ubicación</CardTitle>
+            <CardDescription>Busca la ubicación del centro de trabajo en el mapa</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Mapa con contenedor de altura fija - Usando Google Maps para Android */}
-            <div 
-              className="h-[400px] w-full" 
-              style={{ 
-                minHeight: '400px',
-                height: '400px',
-                maxHeight: '400px',
-                position: 'relative',
-                overflow: 'hidden'
-              }}
-            >
-              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
-                <LocationMapMaplibre
-                  key={`location-map-maplibre-add-${activeTab}`}
-                  onLocationSelect={handleMapLocationSelect}
-                  initialLat={formData.latitude || undefined}
-                  initialLng={formData.longitude || undefined}
-                />
-              ) : (
-                <LocationMap
-                  key={`location-map-add-${activeTab}`}
-                  onLocationSelect={handleMapLocationSelect}
-                  initialLat={formData.latitude || undefined}
-                  initialLng={formData.longitude || undefined}
-                />
-              )}
+          <CardContent>
+            <div className="h-[400px] w-full rounded-md border overflow-hidden relative">
+              <div className="h-full w-full">
+                <LocationMap onLocationSelect={handleMapLocationSelect} />
+              </div>
             </div>
 
-            {/* Información de ubicación seleccionada */}
-            {formData.latitude !== 0 && formData.longitude !== 0 ? (
-              <div className="p-4 bg-green-50 border-2 border-green-200 rounded-lg space-y-4">
-                <div className="flex items-start gap-3">
-                  <MapPin className="h-5 w-5 text-green-600 flex-shrink-0 mt-0.5" />
-                  <div className="flex-1 min-w-0">
-                    <Label className="text-base font-semibold text-green-900">Dirección Seleccionada</Label>
-                    <p className="text-sm text-green-800 mt-1 font-medium">{formData.address || "Ubicación seleccionada"}</p>
-                  </div>
+            {/* Better feedback and action area */}
+            <div className="mt-6 p-4 bg-slate-50 rounded-lg border">
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-1">
+                  <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">
+                    Ubicación Seleccionada
+                  </Label>
+                  <p className="font-medium text-lg">{formData.address || "Selecciona un punto en el mapa..."}</p>
+                  {formData.latitude !== 0 && (
+                    <p className="text-xs text-muted-foreground font-mono">
+                      {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
+                    </p>
+                  )}
                 </div>
-                <div className="grid grid-cols-2 gap-4 pt-2 border-t border-green-200">
-                  <div>
-                    <Label className="text-xs text-green-700">Latitud</Label>
-                    <p className="text-sm font-mono mt-1 text-green-900">{formData.latitude.toFixed(6)}</p>
-                  </div>
-                  <div>
-                    <Label className="text-xs text-green-700">Longitud</Label>
-                    <p className="text-sm font-mono mt-1 text-green-900">{formData.longitude.toFixed(6)}</p>
-                  </div>
-                </div>
-                <Button 
-                  className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-6 text-lg" 
+
+                <Button
                   onClick={() => setActiveTab("add")}
-                  size="lg"
+                  className="w-full sm:w-auto self-end gap-2"
+                  disabled={formData.latitude === 0}
                 >
-                  ✓ Continuar con esta ubicación
+                  <MapPin className="w-4 h-4" />
+                  Continuar con esta ubicación
                 </Button>
               </div>
-            ) : (
-              <div className="p-4 bg-muted rounded-lg text-center">
-                <p className="text-sm text-muted-foreground">
-                  Selecciona una ubicación en el mapa haciendo clic o arrastrando el marcador
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* MAP VIEW TAB */}
+      {activeTab === "map-view" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Mapa de Centros de Trabajo</CardTitle>
+            <CardDescription>Visualiza todos los centros de trabajo en el mapa</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {localWorkCenters.length === 0 ? (
+              <div className="rounded-lg border-2 border-dashed p-8 text-center">
+                <MapPin className="mx-auto h-12 w-12 text-muted-foreground" />
+                <h3 className="mt-4 font-semibold">No hay centros de trabajo</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Agrega tu primer centro de trabajo para visualizarlo en el mapa
                 </p>
               </div>
+            ) : (
+              <AllCentersMap workCenters={localWorkCenters} />
             )}
           </CardContent>
         </Card>
       )}
 
-      {/* Edit Dialog moved outside the loop */}
+      {/* EDIT DIALOG */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Editar Centro de Trabajo</DialogTitle>
-            <DialogDescription>Actualiza los datos y la ubicación del centro</DialogDescription>
+            <DialogDescription>Modifica los detalles del centro de trabajo.</DialogDescription>
           </DialogHeader>
+
           {editingCenter && (
             <form onSubmit={handleEditCenter} className="space-y-6">
-              <div className="space-y-2">
-                <Label htmlFor="edit-name">Nombre del Centro</Label>
-                <Input
-                  id="edit-name"
-                  value={editingCenter.name}
-                  onChange={(e) => setEditingCenter({ ...editingCenter, name: e.target.value })}
-                  required
-                />
-              </div>
-
-              {/* Location Map for Editing */}
-              <div className="space-y-2">
-                <Label>Ubicación</Label>
-                <div 
-                  className="rounded-lg border p-1" 
-                  style={{ 
-                    height: '400px',
-                    minHeight: '400px',
-                    maxHeight: '400px',
-                    position: 'relative',
-                    overflow: 'hidden'
-                  }}
-                >
-                  {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
-                    <LocationMapMaplibre
-                      key={`edit-map-maplibre-${editingCenter.id}-${isEditDialogOpen}`}
-                      initialLat={editingCenter.latitude}
-                      initialLng={editingCenter.longitude}
-                      onLocationSelect={handleEditMapLocationSelect}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="edit-name">Nombre del Centro</Label>
+                    <Input
+                      id="edit-name"
+                      value={editingCenter.name}
+                      onChange={(e) => setEditingCenter({ ...editingCenter, name: e.target.value })}
+                      required
                     />
-                  ) : (
-                    <LocationMap
-                      key={`edit-map-${editingCenter.id}-${isEditDialogOpen}`}
-                      initialLat={editingCenter.latitude}
-                      initialLng={editingCenter.longitude}
-                      onLocationSelect={handleEditMapLocationSelect}
-                    />
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground mt-1">
-                  <div>Lat: {editingCenter.latitude.toFixed(6)}</div>
-                  <div>Lng: {editingCenter.longitude.toFixed(6)}</div>
-                </div>
-              </div>
+                  </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="edit-address">Dirección</Label>
-                <Input
-                  id="edit-address"
-                  value={editingCenter.address}
-                  onChange={(e) => setEditingCenter({ ...editingCenter, address: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>Días de Trabajo</Label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {DAYS_OF_WEEK.map((day) => (
-                    <div key={day.value} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id={`edit-day-${day.value}`}
-                        checked={editingCenter.working_days.includes(day.value)}
-                        onChange={() =>
-                          setEditingCenter((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  working_days: prev.working_days.includes(day.value)
-                                    ? prev.working_days.filter((d) => d !== day.value)
-                                    : [...prev.working_days, day.value],
-                                }
-                              : null,
-                          )
-                        }
-                        className="h-4 w-4 rounded border-gray-300"
+                  <div>
+                    <Label>Ubicación</Label>
+                    <div className="rounded-md border p-2 mb-2 bg-muted/50 text-sm">{editingCenter.address}</div>
+                    <div className="h-[300px] w-full border rounded-md overflow-hidden relative">
+                      <LocationMap
+                        onLocationSelect={handleEditMapLocationSelect}
+                        initialLat={editingCenter.latitude}
+                        initialLng={editingCenter.longitude}
                       />
-                      <Label htmlFor={`edit-day-${day.value}`} className="cursor-pointer font-normal">
-                        {day.label}
-                      </Label>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <p className="text-xs text-muted-foreground mt-1">Arrastra el marcador para ajustar la ubicación</p>
+                  </div>
 
-              <div className="space-y-2">
-                <Label>Tipo de Turno</Label>
-                <RadioGroup
-                  value={editingCenter.shift_type}
-                  onValueChange={(value: "single" | "split") =>
-                    setEditingCenter({ ...editingCenter, shift_type: value })
-                  }
-                >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="single" id="edit-single" />
-                    <Label htmlFor="edit-single" className="cursor-pointer font-normal">
-                      Turno Continuo (1 horario)
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="split" id="edit-split" />
-                    <Label htmlFor="edit-split" className="cursor-pointer font-normal">
-                      Turno Partido (2 horarios)
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </div>
-
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-morning_start">
-                      {editingCenter.shift_type === "single" ? "Hora de Inicio" : "Mañana - Inicio"}
-                    </Label>
-                    <Input
-                      id="edit-morning_start"
-                      type="time"
-                      value={editingCenter.morning_start}
-                      onChange={(e) => setEditingCenter({ ...editingCenter, morning_start: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-morning_end">
-                      {editingCenter.shift_type === "single" ? "Hora de Fin" : "Mañana - Fin"}
-                    </Label>
-                    <Input
-                      id="edit-morning_end"
-                      type="time"
-                      value={editingCenter.morning_end}
-                      onChange={(e) => setEditingCenter({ ...editingCenter, morning_end: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                {editingCenter.shift_type === "split" && (
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="edit-afternoon_start">Tarde - Inicio</Label>
+                      <Label htmlFor="edit-max_distance">Distancia Máxima (m)</Label>
                       <Input
-                        id="edit-afternoon_start"
-                        type="time"
-                        value={editingCenter.afternoon_start || ""}
-                        onChange={(e) => setEditingCenter({ ...editingCenter, afternoon_start: e.target.value })}
+                        id="edit-max_distance"
+                        type="number"
+                        min="10"
+                        max="1000"
+                        value={editingCenter.max_distance_meters}
+                        onChange={(e) =>
+                          setEditingCenter({
+                            ...editingCenter,
+                            max_distance_meters: Number.parseInt(e.target.value),
+                          })
+                        }
                         required
                       />
                     </div>
+
                     <div className="space-y-2">
-                      <Label htmlFor="edit-afternoon_end">Tarde - Fin</Label>
+                      <Label htmlFor="edit-max_daily_hours">Horas Máximas/Día</Label>
                       <Input
-                        id="edit-afternoon_end"
-                        type="time"
-                        value={editingCenter.afternoon_end || ""}
-                        onChange={(e) => setEditingCenter({ ...editingCenter, afternoon_end: e.target.value })}
+                        id="edit-max_daily_hours"
+                        type="number"
+                        min="1"
+                        max="24"
+                        step="0.5"
+                        value={editingCenter.max_daily_hours}
+                        onChange={(e) =>
+                          setEditingCenter({
+                            ...editingCenter,
+                            max_daily_hours: Number.parseFloat(e.target.value),
+                          })
+                        }
                         required
                       />
                     </div>
                   </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-max_distance">Distancia Máxima (m)</Label>
-                  <Input
-                    id="edit-max_distance"
-                    type="number"
-                    min="10"
-                    max="1000"
-                    value={editingCenter.max_distance_meters}
-                    onChange={(e) =>
-                      setEditingCenter({
-                        ...editingCenter,
-                        max_distance_meters: Number.parseInt(e.target.value),
-                      })
-                    }
-                    required
-                  />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="edit-max_daily_hours">Horas Máximas/Día</Label>
-                  <Input
-                    id="edit-max_daily_hours"
-                    type="number"
-                    min="1"
-                    max="24"
-                    step="0.5"
-                    value={editingCenter.max_daily_hours}
-                    onChange={(e) =>
-                      setEditingCenter({
-                        ...editingCenter,
-                        max_daily_hours: Number.parseFloat(e.target.value),
-                      })
-                    }
-                    required
-                  />
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>Días de Trabajo</Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {DAYS_OF_WEEK.map((day) => (
+                        <div key={day.value} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            id={`edit-day-${day.value}`}
+                            checked={editingCenter.working_days.includes(day.value)}
+                            onChange={() =>
+                              setEditingCenter((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      working_days: prev.working_days.includes(day.value)
+                                        ? prev.working_days.filter((d) => d !== day.value)
+                                        : [...prev.working_days, day.value],
+                                    }
+                                  : null,
+                              )
+                            }
+                            className="h-4 w-4 rounded border-gray-300"
+                          />
+                          <Label htmlFor={`edit-day-${day.value}`} className="cursor-pointer font-normal">
+                            {day.label}
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Tipo de Turno</Label>
+                    <RadioGroup
+                      value={editingCenter.shift_type}
+                      onValueChange={(value: "single" | "split") =>
+                        setEditingCenter({ ...editingCenter, shift_type: value })
+                      }
+                    >
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="single" id="edit-single" />
+                        <Label htmlFor="edit-single" className="cursor-pointer font-normal">
+                          Turno Continuo (1 horario)
+                        </Label>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="split" id="edit-split" />
+                        <Label htmlFor="edit-split" className="cursor-pointer font-normal">
+                          Turno Partido (2 horarios)
+                        </Label>
+                      </div>
+                    </RadioGroup>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-morning_start">
+                          {editingCenter.shift_type === "single" ? "Hora de Inicio" : "Mañana - Inicio"}
+                        </Label>
+                        <Input
+                          id="edit-morning_start"
+                          type="time"
+                          value={editingCenter.morning_start}
+                          onChange={(e) => setEditingCenter({ ...editingCenter, morning_start: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-morning_end">
+                          {editingCenter.shift_type === "single" ? "Hora de Fin" : "Mañana - Fin"}
+                        </Label>
+                        <Input
+                          id="edit-morning_end"
+                          type="time"
+                          value={editingCenter.morning_end}
+                          onChange={(e) => setEditingCenter({ ...editingCenter, morning_end: e.target.value })}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {editingCenter.shift_type === "split" && (
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-afternoon_start">Tarde - Inicio</Label>
+                          <Input
+                            id="edit-afternoon_start"
+                            type="time"
+                            value={editingCenter.afternoon_start || ""}
+                            onChange={(e) => setEditingCenter({ ...editingCenter, afternoon_start: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-afternoon_end">Tarde - Fin</Label>
+                          <Input
+                            id="edit-afternoon_end"
+                            type="time"
+                            value={editingCenter.afternoon_end || ""}
+                            onChange={(e) => setEditingCenter({ ...editingCenter, afternoon_end: e.target.value })}
+                            required
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

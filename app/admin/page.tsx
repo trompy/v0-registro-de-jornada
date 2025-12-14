@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X } from "lucide-react"
+import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X, User } from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
 import { WorkCentersTab } from "@/components/admin/work-centers-tab"
 import { ManualEmployeeForm } from "@/components/manual-employee-form"
@@ -16,11 +16,16 @@ import { VacationManagementTab } from "@/components/admin/vacation-management-ta
 import { TimeRecordsTab } from "@/components/admin/time-records-tab"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
-import { HolidaysManagement } from "@/components/admin/holidays-management"
 import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { Capacitor } from "@capacitor/core"
-import { CompanySettingsTab } from "@/components/admin/company-settings-tab"
-import { FCMTokenManager } from "@/components/fcm-token-manager"
+import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
+import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
+import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
+
+console.log("[v0] Admin page - Platform detection:", {
+  isNative: Capacitor.isNativePlatform(),
+  platform: Capacitor.getPlatform(),
+})
 
 export default function AdminPage() {
   const [employees, setEmployees] = useState<any[]>([])
@@ -51,31 +56,16 @@ export default function AdminPage() {
       }
 
       try {
-        // Agregar timeout para evitar carga infinita
-        const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error("Timeout cargando datos")), 20000)
-        )
-
-        const userPromise = supabase.auth.getUser()
         const {
           data: { user },
-          error: userError
-        } = await Promise.race([userPromise, timeoutPromise]) as any
-
-        if (userError) {
-          console.error("[v0] Error obteniendo usuario:", userError)
-          window.location.href = "/login"
-          return
-        }
+        } = await supabase.auth.getUser()
 
         if (!user) {
-          console.log("[v0] No hay usuario, redirigiendo a login")
           window.location.href = "/login"
           return
         }
 
         if (!selectedCompanyId) {
-          console.log("[v0] No hay empresa seleccionada, esperando...")
           setIsLoading(false)
           return
         }
@@ -106,8 +96,7 @@ export default function AdminPage() {
         const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
         setCompanyInfo(company)
-        // Asegurar que companySettings tenga logo_url
-        setCompanySettings(company ? { ...company, logo_url: company.logo_url || null } : null)
+        setCompanySettings(company)
 
         const employeesData = await getActiveEmployees(companyId)
         setEmployees(employeesData)
@@ -120,16 +109,22 @@ export default function AdminPage() {
 
         setWorkCenters(centers || [])
 
-        // Obtener todos los registros para calcular estadísticas correctamente
-        const { data: allRecords } = await supabase
+        const { count: activeCount } = await supabase
           .from("time_records")
-          .select("clock_out_time")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .is("clock_out_time", null)
+
+        const { count: totalCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
           .eq("company_id", companyId)
 
-        // Calcular estadísticas desde los datos obtenidos
-        const activeCount = allRecords?.filter((r) => !r.clock_out_time).length || 0
-        const totalCount = allRecords?.length || 0
-        const completedCount = allRecords?.filter((r) => r.clock_out_time !== null).length || 0
+        const { count: completedCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .not("clock_out_time", "is", null)
 
         const today = new Date().toISOString().split("T")[0]
         const { count: vacationCount } = await supabase
@@ -223,19 +218,8 @@ export default function AdminPage() {
 
           setTimeRecords(mappedRecords)
         }
-      } catch (error: any) {
+      } catch (error) {
         console.error("Error fetching data:", error)
-        // Si es un timeout, mostrar mensaje y redirigir
-        if (error?.message?.includes("Timeout")) {
-          console.error("[v0] Timeout cargando datos del admin")
-          alert("La carga está tardando demasiado. Por favor, intenta nuevamente.")
-          window.location.href = "/login"
-          return
-        }
-        // Asegurar que siempre se quite el loading
-        if (!skipLoading) {
-          setIsLoading(false)
-        }
       } finally {
         if (!skipLoading) {
           setIsLoading(false)
@@ -298,7 +282,6 @@ export default function AdminPage() {
     if (!selectedCompanyId || companyLoading) return
 
     const supabase = createClient()
-    console.log("[v0] 🔌 Iniciando suscripción a time_records para empresa:", selectedCompanyId)
 
     // Suscripción a cambios en time_records
     const channel = supabase
@@ -312,8 +295,6 @@ export default function AdminPage() {
           filter: `company_id=eq.${selectedCompanyId}`,
         },
         (payload) => {
-          console.log("[v0] 🔔 Cambio detectado en time_records:", payload.eventType)
-
           // Limpiar timeout anterior si existe (debounce)
           if (refreshTimeoutRef.current) {
             clearTimeout(refreshTimeoutRef.current)
@@ -321,23 +302,19 @@ export default function AdminPage() {
 
           // Refrescar datos cuando hay cambios (con un pequeño delay para evitar múltiples refrescos)
           refreshTimeoutRef.current = setTimeout(() => {
-            console.log("[v0] 🔄 Refrescando datos del dashboard...")
             fetchData(true)
           }, 1000)
         },
       )
       .subscribe((status) => {
-        console.log("[v0] Estado de suscripción en tiempo real:", status)
         if (status === "SUBSCRIBED") {
-          console.log("[v0] ✅ Suscripción activa - Los cambios se actualizarán automáticamente")
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("[v0] ❌ Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
+          console.error("Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
         }
       })
 
     // Limpiar suscripción y timeout al desmontar
     return () => {
-      console.log("[v0] Limpiando suscripción en tiempo real")
       if (refreshTimeoutRef.current) {
         clearTimeout(refreshTimeoutRef.current)
         refreshTimeoutRef.current = null
@@ -348,10 +325,15 @@ export default function AdminPage() {
 
   if (isLoading || companyLoading) {
     return (
-      <div className="grid w-full grid-cols-5 gap-1 p-1 rounded-lg h-auto bg-sidebar">
-        <div className="text-center space-y-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="text-gray-600">Cargando panel de administración...</p>
+      <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-blue-50 via-background to-cyan-50">
+        <div className="text-center space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg">
+            <div className="animate-spin rounded-full h-10 w-10 border-4 border-white border-t-transparent"></div>
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">Cargando Panel de Administración</h2>
+            <p className="mt-2 text-sm text-muted-foreground">Obteniendo información de la empresa...</p>
+          </div>
         </div>
       </div>
     )
@@ -371,20 +353,7 @@ export default function AdminPage() {
               >
                 {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </Button>
-              {companySettings?.logo_url && (
-                <div className="relative h-10 w-10 sm:h-12 sm:w-12 rounded-lg overflow-hidden bg-white/20 border-2 border-white/40 flex-shrink-0 shadow-md">
-                  <img
-                    src={companySettings.logo_url}
-                    alt="Logo empresa"
-                    className="h-full w-full object-contain p-1.5"
-                    onError={(e) => {
-                      // Si falla la carga, ocultar el logo
-                      e.currentTarget.style.display = 'none'
-                    }}
-                  />
-                </div>
-              )}
-              <div className="min-w-0">
+              <div>
                 <h1 className="text-lg font-semibold leading-4 text-white">Panel Admin</h1>
                 <p className="text-sm text-blue-50 truncate max-w-[200px]">
                   {companyInfo?.company_name || "Tu empresa"}
@@ -395,36 +364,6 @@ export default function AdminPage() {
             <div className="flex items-center gap-2">
               <CompanySwitcher />
               {adminId && <AdminNotifications userId={adminId} />}
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="hidden sm:flex bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4 mr-1" />
-                  <span className="hidden xs:inline">Código</span>
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                size="icon"
-                variant="outline"
-                className="sm:hidden bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4" />
-                </Link>
-              </Button>
-
-              <div className="hidden sm:flex items-center gap-2 text-white">
-                <Building2 className="h-4 w-4" />
-                <Badge variant="outline" className="hidden xs:inline bg-white/10 text-white border-white/20">
-                  Admin
-                </Badge>
-              </div>
-
               <Button
                 variant="outline"
                 size="sm"
@@ -519,13 +458,30 @@ export default function AdminPage() {
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
             </Button>
+            <Button
+              variant={activeTab === "profile" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("profile")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <User className="h-4 w-4 mr-2" />
+              Perfil
+            </Button>
           </div>
+        </div>
+      )}
+
+      {adminId && Capacitor.isNativePlatform() && (
+        <div className="hidden">
+          <FCMNativeInitializer mode="background" />
         </div>
       )}
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-7 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          <TabsList className="grid w-full grid-cols-8 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -581,6 +537,14 @@ export default function AdminPage() {
               <Building2 className="h-5 w-5" />
               <span className="hidden sm:inline">Empresa</span>
               <span className="sm:hidden text-[10px]">Emp.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="profile"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <User className="h-5 w-5" />
+              <span className="hidden sm:inline">Perfil</span>
+              <span className="sm:hidden text-[10px]">Perf.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -845,7 +809,7 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="vacations" className="space-y-6 mt-6">
-            <VacationManagementTab adminId={adminId} employees={employees} />
+            <VacationManagementTab adminId={adminId} employees={employees} companyId={selectedCompanyId} />
           </TabsContent>
 
           <TabsContent value="time-records" className="space-y-6 mt-6">
@@ -853,11 +817,11 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="company" className="space-y-6 mt-6">
-            <div className="space-y-4">
-              <FCMTokenManager key="fcm-token-manager-admin" />
-              <CompanySettingsTab settings={companySettings} />
-              {selectedCompanyId && adminId && <HolidaysManagement companyId={selectedCompanyId} userId={adminId} />}
-            </div>
+            <CompanyManagementTab companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="profile" className="space-y-6 mt-6">
+            <ProfileTab userId={adminId} />
           </TabsContent>
         </Tabs>
       </div>

@@ -1,3 +1,5 @@
+"use server"
+
 export async function checkFirebaseConfig() {
   return {
     hasApiKey: !!process.env.NEXT_PUBLIC_FIREBASE_API_KEY,

@@ -11,7 +11,7 @@
 7. Abre ese archivo JSON con un editor de texto
 
 El archivo JSON contiene algo como esto:
-\`\`\`json
+```json
 {
   "type": "service_account",
   "project_id": "registro-jornada",
@@ -23,7 +23,7 @@ El archivo JSON contiene algo como esto:
   "token_uri": "https://oauth2.googleapis.com/token",
   ...
 }
-\`\`\`
+```
 
 ## Paso 2: Configurar secretos en Supabase Edge Functions
 
@@ -33,11 +33,11 @@ El archivo JSON contiene algo como esto:
 4. Haz clic en la pestaña **"Secrets"** o **"Environment Variables"**
 5. Agrega estos 3 secretos (copia los valores del archivo JSON):
 
-\`\`\`
+```
 FIREBASE_PROJECT_ID = registro-jornada
 FIREBASE_CLIENT_EMAIL = firebase-adminsdk-xxxxx@registro-jornada.iam.gserviceaccount.com
 FIREBASE_PRIVATE_KEY = -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg...\n-----END PRIVATE KEY-----\n
-\`\`\`
+```
 
 **IMPORTANTE**: 
 - Copia `FIREBASE_PRIVATE_KEY` exactamente como está en el JSON, con los `\n`

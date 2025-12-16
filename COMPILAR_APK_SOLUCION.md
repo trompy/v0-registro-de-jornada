@@ -11,5 +11,5 @@ El error "Cannot find a Java installation matching languageVersion=21" ocurría 
 
 He habilitado la **descarga automática de Java toolchains** en `gradle.properties`:
 
-\`\`\`properties
+```properties
 org.gradle.java.installations.auto-download=true

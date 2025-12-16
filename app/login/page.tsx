@@ -11,10 +11,10 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Clock } from "lucide-react"
-import { APP_VERSION } from "@/lib/version"
+import { isPhoneNumber, normalizePhoneNumber } from "@/lib/phone-utils"
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("")
+  const [emailOrPhone, setEmailOrPhone] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -23,17 +23,78 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     const supabase = createClient()
-    
-    // Establecer loading ANTES de cualquier operación asíncrona
     setIsLoading(true)
     setError(null)
 
-    // Pequeño delay para asegurar que el estado se actualice y se muestre el spinner
-    await new Promise(resolve => setTimeout(resolve, 50))
+    const loginTimeout = setTimeout(() => {
+      setIsLoading(false)
+      setError("La conexión está tardando demasiado. Verifica tu conexión a internet e intenta de nuevo.")
+    }, 30000)
 
     try {
+      const inputValue = emailOrPhone.trim()
+      const isPhone = isPhoneNumber(inputValue)
+      let userEmail = inputValue
+
+      if (isPhone) {
+        const normalizedInput = normalizePhoneNumber(inputValue)
+
+        const profileTimeout = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("Timeout al buscar perfil")), 10000),
+        )
+
+        // Buscar por coincidencia exacta primero
+        let { data: profileData, error: profileError } = (await Promise.race([
+          supabase
+            .from("profiles")
+            .select("email, phone_number")
+            .eq("phone_number", inputValue)
+            .eq("is_active", true)
+            .maybeSingle(),
+          profileTimeout,
+        ])) as any
+
+        // Si no encuentra por coincidencia exacta, buscar todos los perfiles y comparar
+        if (!profileData) {
+          const { data: allProfiles, error: allError } = (await Promise.race([
+            supabase
+              .from("profiles")
+              .select("email, phone_number")
+              .not("phone_number", "is", null)
+              .eq("is_active", true),
+            profileTimeout,
+          ])) as any
+
+          if (allError) throw allError
+
+          // Buscar coincidencia flexible (con o sin prefijo)
+          profileData =
+            allProfiles?.find((profile: any) => {
+              if (!profile.phone_number) return false
+              const storedNormalized = normalizePhoneNumber(profile.phone_number)
+
+              // Coincidencia exacta
+              if (storedNormalized === normalizedInput) return true
+
+              // El input sin prefijo coincide con el final del número almacenado
+              // Ej: almacenado: +34612345678, input: 612345678
+              if (storedNormalized.endsWith(normalizedInput) && normalizedInput.length >= 9) {
+                return true
+              }
+
+              return false
+            }) || null
+        }
+
+        if (!profileData) {
+          throw new Error("No se encontró ninguna cuenta asociada a este número de teléfono")
+        }
+
+        userEmail = profileData.email
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: userEmail,
         password,
       })
 
@@ -50,167 +111,24 @@ export default function LoginPage() {
         throw new Error("Perfil no encontrado. Contacta al administrador.")
       }
 
+      clearTimeout(loginTimeout)
+
       if (profile.company_id) {
         localStorage.setItem("selectedCompanyId", profile.company_id)
       }
 
-      // Guardar información de sesión en localStorage como respaldo
-      const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
-      if (isNative && data.session) {
-        try {
-          // Guardar token de acceso en localStorage como respaldo
-          localStorage.setItem("supabase_auth_token", data.session.access_token)
-          localStorage.setItem("supabase_user_id", data.user.id)
-          console.log("[v0] Sesión guardada en localStorage como respaldo")
-        } catch (e) {
-          console.error("[v0] Error guardando sesión en localStorage:", e)
-        }
+      if (profile.role === "admin") {
+        router.push("/admin")
+      } else {
+        router.push("/employee")
       }
-
-      // En Android, forzar que la sesión se guarde correctamente
-      if (isNative && data.session) {
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:71',message:'Iniciando setSession en Android',data:{hasSession:!!data.session,userId:data.user?.id},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-        // #endregion
-        // Establecer la sesión explícitamente para asegurar que se guarde en localStorage
-        console.log("[v0] Estableciendo sesión explícitamente en Android...")
-        
-        const { error: setSessionError } = await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        })
-        
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:78',message:'Resultado de setSession',data:{error:setSessionError?.message||null,success:!setSessionError},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-        // #endregion
-        
-        if (setSessionError) {
-          console.error("[v0] ❌ Error estableciendo sesión:", setSessionError)
-          throw new Error("Error al guardar la sesión. Intenta nuevamente.")
-        }
-        
-        console.log("[v0] ✅ Sesión establecida explícitamente")
-        
-        // Verificar múltiples veces que la sesión se guardó correctamente
-        let sessionVerified = false
-        for (let attempt = 0; attempt < 5; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 500))
-          
-          // #region agent log
-          fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:88',message:'Verificando sesión (intento '+(attempt+1)+')',data:{attempt:attempt+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-          // #endregion
-          
-          // Verificar sesión con getSession
-          const { data: { session: verifiedSession }, error: sessionError } = await supabase.auth.getSession()
-          if (verifiedSession && !sessionError) {
-            console.log(`[v0] ✅ Sesión verificada correctamente (intento ${attempt + 1})`)
-            sessionVerified = true
-            break
-          } else {
-            console.log(`[v0] ⚠️ Sesión no encontrada en intento ${attempt + 1}, reintentando...`)
-          }
-        }
-        
-        if (!sessionVerified) {
-          console.error("[v0] ❌ Error: Sesión no encontrada después de múltiples intentos")
-          // Verificar localStorage directamente
-          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-          const stored = localStorage.getItem(storageKey)
-          console.log(`[v0] Estado de localStorage: ${stored ? '✅ encontrado (' + stored.length + ' chars)' : '❌ no encontrado'}`)
-          throw new Error("Error al guardar la sesión. Intenta nuevamente.")
-        }
-        
-        // Verificar también getUser
-        const { data: { user }, error: userError } = await supabase.auth.getUser()
-        
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:91',message:'Resultado de getUser después de setSession',data:{hasUser:!!user,userId:user?.id,error:userError?.message||null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-        // #endregion
-        
-        if (!user || userError) {
-          console.error("[v0] ❌ Error: Usuario no disponible después de setSession")
-          throw new Error("Error al guardar la sesión. Intenta nuevamente.")
-        }
-        console.log("[v0] ✅ Sesión y usuario verificados correctamente antes de redirigir")
-        
-        // Esperar un tiempo adicional para asegurar que todo esté sincronizado
-        await new Promise(resolve => setTimeout(resolve, 1500))
-        
-        // #region agent log
-        const authKeys = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:96',message:'Verificando localStorage antes de redirigir',data:{allKeys:authKeys},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-        // #endregion
-      }
-
-      // Mantener el loading mientras se redirige - NO quitar el loading
-      // El spinner se mantendrá visible hasta que la página se redirija
-      
-      // Verificación final antes de redirigir - crear un nuevo cliente para asegurar que lee la sesión
-      console.log("[v0] 🔄 Verificación final: Creando nuevo cliente para verificar sesión...")
-      const testClient = createClient()
-      const { data: { session: finalSession }, error: finalError } = await testClient.auth.getSession()
-      
-      if (!finalSession || finalError) {
-        console.error("[v0] ❌ ERROR CRÍTICO: Sesión no disponible en nuevo cliente antes de redirigir")
-        console.error("[v0] Error:", finalError)
-        throw new Error("Error al guardar la sesión. Intenta nuevamente.")
-      }
-      console.log("[v0] ✅ Verificación final exitosa: Sesión disponible en nuevo cliente")
-      
-      // Guardar un flag en localStorage para indicar que acabamos de hacer login
-      localStorage.setItem("just_logged_in", "true")
-      localStorage.setItem("login_timestamp", Date.now().toString())
-      
-      // #region agent log
-      const authKeys = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
-      fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'login/page.tsx:108',message:'Estado de localStorage justo antes de redirigir',data:{authKeys,justLoggedIn:localStorage.getItem('just_logged_in'),finalSessionExists:!!finalSession,isNative},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
-      // #endregion
-      
-      // Esperar un momento adicional antes de redirigir para asegurar que todo esté sincronizado
-      await new Promise(resolve => setTimeout(resolve, 500))
-      
-      const targetPath = profile.role === "admin" ? "/admin" : "/employee"
-      console.log("[v0] 🚀 Redirigiendo a:", targetPath)
-      console.log("[v0] 🚀 Usando router.push (no window.location.href) para mantener estado de React")
-      
-      // Usar router.push en lugar de window.location.href para mantener el estado de React
-      // Esto es crítico en Android/Capacitor donde window.location.href causa recarga completa
-      // y puede perder el estado de la sesión
-      try {
-        router.push(targetPath)
-        console.log("[v0] ✅ router.push ejecutado correctamente")
-        
-        // Forzar actualización del router después de un breve delay
-        await new Promise(resolve => setTimeout(resolve, 200))
-        router.refresh()
-        console.log("[v0] ✅ router.refresh ejecutado")
-      } catch (routerError) {
-        console.error("[v0] ❌ Error con router.push:", routerError)
-        // Fallback: usar window.location.href solo si router.push falla
-        console.log("[v0] ⚠️ Usando window.location.href como fallback")
-        window.location.href = targetPath
-      }
-      // NO establecer setIsLoading(false) aquí - dejar que la redirección maneje el cambio
     } catch (error: unknown) {
+      clearTimeout(loginTimeout)
       console.error("[v0] Login error:", error)
       setError(error instanceof Error ? error.message : "Error al iniciar sesión")
-      setIsLoading(false) // Solo quitar loading si hay error
+    } finally {
+      setIsLoading(false)
     }
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6 bg-gradient-to-br from-primary/5 via-background to-accent/5">
-        <div className="flex flex-col items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary">
-            <Clock className="h-8 w-8 text-primary-foreground animate-pulse" />
-          </div>
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="text-lg font-medium text-foreground">Iniciando sesión...</p>
-          <p className="text-sm text-muted-foreground">Por favor espera</p>
-        </div>
-      </div>
-    )
   }
 
   return (
@@ -234,26 +152,32 @@ export default function LoginPage() {
               <form onSubmit={handleLogin}>
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="email">Correo Electrónico</Label>
+                    <Label htmlFor="emailOrPhone">Correo Electrónico o Teléfono</Label>
                     <Input
-                      id="email"
-                      type="email"
-                      placeholder="tu@email.com"
+                      id="emailOrPhone"
+                      type="text"
+                      placeholder="tu@email.com o 612345678"
                       required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      disabled={isLoading}
+                      value={emailOrPhone}
+                      onChange={(e) => setEmailOrPhone(e.target.value)}
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="password">Contraseña</Label>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="password">Contraseña</Label>
+                      <Link
+                        href="/forgot-password"
+                        className="text-xs text-muted-foreground hover:text-primary underline-offset-4 hover:underline"
+                      >
+                        ¿Olvidaste tu contraseña?
+                      </Link>
+                    </div>
                     <Input
                       id="password"
                       type="password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      disabled={isLoading}
                     />
                   </div>
                   {error && <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
@@ -272,7 +196,7 @@ export default function LoginPage() {
           </Card>
 
           <div className="text-center">
-            <p className="text-xs text-muted-foreground">Versión {APP_VERSION}</p>
+            <p className="text-xs text-muted-foreground">Versión 2.8.0</p>
           </div>
         </div>
       </div>

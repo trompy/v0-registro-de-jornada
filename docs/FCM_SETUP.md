@@ -29,7 +29,7 @@ Esta guía te ayudará a configurar Firebase Cloud Messaging para enviar notific
 Agrega las siguientes variables de entorno en tu proyecto de Vercel:
 
 ### Variables para el Frontend (Next.js)
-\`\`\`
+```
 NEXT_PUBLIC_FIREBASE_API_KEY=tu_api_key
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=tu_auth_domain
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=tu_project_id
@@ -37,18 +37,18 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=tu_storage_bucket
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=tu_messaging_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=tu_app_id
 NEXT_PUBLIC_FIREBASE_VAPID_KEY=tu_vapid_key
-\`\`\`
+```
 
 ### Variables para Supabase Edge Functions
-\`\`\`
+```
 FIREBASE_SERVER_KEY=tu_server_key
-\`\`\`
+```
 
 ## Paso 5: Actualizar Service Worker
 
 Edita el archivo `public/firebase-messaging-sw.js` y reemplaza las credenciales de Firebase:
 
-\`\`\`javascript
+```javascript
 firebase.initializeApp({
   apiKey: 'TU_API_KEY',
   authDomain: 'TU_AUTH_DOMAIN',
@@ -57,13 +57,13 @@ firebase.initializeApp({
   messagingSenderId: 'TU_MESSAGING_SENDER_ID',
   appId: 'TU_APP_ID',
 })
-\`\`\`
+```
 
 ## Paso 6: Instalar Dependencias
 
-\`\`\`bash
+```bash
 npm install firebase
-\`\`\`
+```
 
 ## Paso 7: Ejecutar Script SQL
 
@@ -76,9 +76,9 @@ Ejecuta el script `scripts/add_fcm_tokens_v1.sql` en tu base de datos de Supabas
 3. Vincula tu proyecto: `supabase link --project-ref tu-project-ref`
 4. Despliega la función: `supabase functions deploy send-fcm-notification`
 5. Configura la variable de entorno: 
-   \`\`\`bash
+   ```bash
    supabase secrets set FIREBASE_SERVER_KEY=tu_server_key
-   \`\`\`
+   ```
 
 ## Paso 9: Configurar Triggers de Base de Datos
 
@@ -86,10 +86,10 @@ Ejecuta el script `supabase/functions/database-triggers.sql` en tu base de datos
 
 Nota: Necesitarás configurar las variables `app.supabase_url` y `app.supabase_service_role_key`:
 
-\`\`\`sql
+```sql
 ALTER DATABASE postgres SET app.supabase_url TO 'https://tu-proyecto.supabase.co';
 ALTER DATABASE postgres SET app.supabase_service_role_key TO 'tu-service-role-key';
-\`\`\`
+```
 
 ## Paso 10: Probar la Integración
 
@@ -129,9 +129,9 @@ ALTER DATABASE postgres SET app.supabase_service_role_key TO 'tu-service-role-ke
 
 ## Arquitectura
 
-\`\`\`
+```
 Usuario ficha → Supabase DB → Trigger → Edge Function → FCM → Dispositivo
-\`\`\`
+```
 
 Las notificaciones se envían automáticamente cuando:
 - Un empleado ficha entrada
@@ -139,6 +139,6 @@ Las notificaciones se envían automáticamente cuando:
 - Se actualizan registros importantes
 
 Los administradores reciben notificaciones en tiempo real, incluso si tienen la aplicación cerrada.
-\`\`\`
+```
 
-\`\`\`json file="" isHidden
+```json file="" isHidden

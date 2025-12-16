@@ -10,26 +10,26 @@ He configurado Gradle para descargar automáticamente Java 21 la primera vez que
 ## Pasos para Compilar
 
 ### 1. Elimina la caché de Gradle
-\`\`\`cmd
+```cmd
 cd android
 rmdir /s /q .gradle
 rmdir /s /q build
 rmdir /s /q app\build
-\`\`\`
+```
 
 ### 2. Compila nuevamente
-\`\`\`cmd
+```cmd
 .\gradlew clean
 .\gradlew assembleDebug --info
-\`\`\`
+```
 
 El flag `--info` mostrará el progreso de la descarga de Java 21.
 
 **IMPORTANTE:** La primera vez tardará 5-10 minutos mientras descarga Java 21. Verás mensajes como:
-\`\`\`
+```
 > Downloading toolchain from ...
 > Unpacking toolchain ...
-\`\`\`
+```
 
 ### 3. Si aún falla
 
@@ -47,8 +47,8 @@ Descarga el instalador MSI para Windows x64 y instala.
 6. Build → Build APK
 
 ### 4. Verifica la instalación de Java
-\`\`\`cmd
+```cmd
 .\gradlew --version
-\`\`\`
+```
 
 Esto mostrará qué versión de Java está usando Gradle.

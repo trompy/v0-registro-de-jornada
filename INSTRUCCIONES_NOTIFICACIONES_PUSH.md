@@ -19,10 +19,10 @@ Este script crea los triggers automáticos que detectan cuando un empleado ficha
 
 Ve a **Supabase Dashboard → Project Settings → Database → Connection Pooling** y agrega:
 
-\`\`\`
+```
 app.supabase_url = https://tu-proyecto.supabase.co
 app.supabase_service_role_key = tu-service-role-key
-\`\`\`
+```
 
 Estas variables permiten que los triggers llamen a las Edge Functions.
 
@@ -30,7 +30,7 @@ Estas variables permiten que los triggers llamen a las Edge Functions.
 
 Desde tu terminal local (requiere Supabase CLI instalado):
 
-\`\`\`bash
+```bash
 # Instalar Supabase CLI si no lo tienes
 npm install -g supabase
 
@@ -42,15 +42,15 @@ cd /ruta/a/tu/proyecto
 
 # Desplegar Edge Function
 supabase functions deploy send-fcm-notification --project-ref tu-project-ref
-\`\`\`
+```
 
 ### Paso 4: Configurar Server Key de Firebase
 
 Ve a **Supabase Dashboard → Project Settings → Edge Functions → Secrets** y agrega:
 
-\`\`\`
+```
 FIREBASE_SERVER_KEY = tu-firebase-server-key
-\`\`\`
+```
 
 Obtén el Server Key desde Firebase Console → Project Settings → Cloud Messaging → Server Key.
 
@@ -64,24 +64,24 @@ Obtén el Server Key desde Firebase Console → Project Settings → Cloud Messa
 
 ## Cómo Funciona
 
-\`\`\`
+```
 Empleado ficha → INSERT en time_records → Trigger detect → Edge Function llamada
 → Busca tokens FCM de admins → Envía a Firebase → Firebase entrega notificación
-\`\`\`
+```
 
 ## Tipos de Notificaciones
 
 ### 1. Fichaje de Entrada
-\`\`\`
+```
 Título: "✅ Fichaje de Entrada"
 Mensaje: "[Nombre] ha fichado entrada en [Centro] a las [Hora]"
-\`\`\`
+```
 
 ### 2. Fichaje de Salida
-\`\`\`
+```
 Título: "🏁 Fichaje de Salida"
 Mensaje: "[Nombre] ha fichado salida de [Centro] a las [Hora]. [X]h trabajadas"
-\`\`\`
+```
 
 ## Troubleshooting
 

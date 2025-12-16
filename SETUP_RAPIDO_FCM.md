@@ -30,14 +30,14 @@
 
 ### Paso 3: Copiar credenciales (3 min)
 Firebase te mostrará algo así:
-\`\`\`javascript
+```javascript
 const firebaseConfig = {
   apiKey: "AIza...",           // ← Copia esto
   projectId: "registro-...",   // ← Copia esto
   messagingSenderId: "123...", // ← Copia esto
   appId: "1:123...",          // ← Copia esto
 };
-\`\`\`
+```
 
 También necesitas:
 - **VAPID Key**: Ve a Project Settings > Cloud Messaging > Web Push certificates
@@ -46,13 +46,13 @@ También necesitas:
 ### Paso 4: Agregar en Vercel (3 min)
 En tu proyecto de Vercel, ve a Settings > Environment Variables y agrega:
 
-\`\`\`
+```
 NEXT_PUBLIC_FIREBASE_API_KEY = (tu apiKey)
 NEXT_PUBLIC_FIREBASE_PROJECT_ID = (tu projectId)
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID = (tu messagingSenderId)
 NEXT_PUBLIC_FIREBASE_APP_ID = (tu appId)
 NEXT_PUBLIC_FIREBASE_VAPID_KEY = (tu vapidKey)
-\`\`\`
+```
 
 ### Paso 5: Ejecutar scripts SQL (2 min)
 En v0, ve a la pestaña "Scripts" y ejecuta:

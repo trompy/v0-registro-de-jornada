@@ -31,27 +31,27 @@
 Para enviar notificaciones automáticas cuando los empleados fichan, necesitas:
 
 1. Crear archivo en tu máquina local:
-   \`\`\`bash
+   ```bash
    mkdir -p supabase/functions/send-clock-notification
-   \`\`\`
+   ```
 
 2. Copiar el contenido de `supabase/functions/send-clock-notification/index.ts` (en el proyecto)
 
 3. Desplegar con Supabase CLI:
-   \`\`\`bash
+   ```bash
    supabase functions deploy send-clock-notification --project-ref tu-proyecto-ref
-   \`\`\`
+   ```
 
 4. Agregar la Server Key como secret:
-   \`\`\`bash
+   ```bash
    supabase secrets set FIREBASE_SERVER_KEY=tu-server-key
-   \`\`\`
+   ```
 
 5. Ejecutar el script de triggers:
-   \`\`\`sql
+   ```sql
    -- Ejecutar en Supabase SQL Editor
    -- Ver archivo: supabase/migrations/create_fcm_trigger.sql
-   \`\`\`
+   ```
 
 ## Estado Actual: LISTO PARA PUBLICAR
 

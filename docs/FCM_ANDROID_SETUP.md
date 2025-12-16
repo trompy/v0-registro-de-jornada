@@ -31,19 +31,19 @@ Esta guía te ayudará a configurar Firebase Cloud Messaging para la aplicación
 
 Agrega el plugin de Google Services:
 
-\`\`\`gradle
+```gradle
 buildscript {
     dependencies {
         classpath 'com.google.gms:google-services:4.4.0'
     }
 }
-\`\`\`
+```
 
 ### 2.2 Archivo android/app/build.gradle
 
 Agrega al final del archivo:
 
-\`\`\`gradle
+```gradle
 apply plugin: 'com.google.gms.google-services'
 
 dependencies {
@@ -51,11 +51,11 @@ dependencies {
     implementation 'com.google.firebase:firebase-messaging'
     implementation 'com.google.firebase:firebase-analytics'
 }
-\`\`\`
+```
 
 ## Paso 3: Construir la App Android
 
-\`\`\`bash
+```bash
 # 1. Sincronizar código con Android
 npm run cap:sync
 
@@ -65,7 +65,7 @@ npm run cap:open:android
 # 3. En Android Studio:
 # - Build → Make Project
 # - Run → Run 'app'
-\`\`\`
+```
 
 ## Paso 4: Probar Notificaciones
 
@@ -89,11 +89,11 @@ Desde Firebase Console:
 
 Para enviar notificaciones automáticas cuando los empleados fichan:
 
-\`\`\`bash
+```bash
 # Desplegar Edge Function
 cd supabase/functions
 supabase functions deploy send-clock-notification --project-ref TU_PROJECT_REF
-\`\`\`
+```
 
 ## Solución de Problemas
 
@@ -112,9 +112,9 @@ supabase functions deploy send-clock-notification --project-ref TU_PROJECT_REF
 
 ## Arquitectura
 
-\`\`\`
+```
 Usuario Ficha → Supabase Trigger → Edge Function → FCM → Dispositivo Android
-\`\`\`
+```
 
 ### Flujo Completo
 

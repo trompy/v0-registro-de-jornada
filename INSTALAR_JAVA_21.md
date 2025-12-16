@@ -24,14 +24,14 @@ El plugin `capacitor-geolocation` requiere Java 21 para compilar. Sigue estos pa
 
 Abre una **nueva terminal CMD** y ejecuta:
 
-\`\`\`cmd
+```cmd
 java -version
-\`\`\`
+```
 
 Deberías ver algo como:
-\`\`\`
+```
 openjdk version "21.0.x"
-\`\`\`
+```
 
 ## Paso 4: Configurar JAVA_HOME Manualmente (si no se configuró)
 
@@ -48,11 +48,11 @@ Si `java -version` no muestra Java 21:
 
 Abre una **nueva terminal** en la carpeta del proyecto:
 
-\`\`\`cmd
+```cmd
 cd android
 .\gradlew clean
 .\gradlew assembleDebug
-\`\`\`
+```
 
 ## Alternativa: Usar Android Studio
 
@@ -71,18 +71,18 @@ Si Android Studio está instalado, ya tiene un JDK incluido. Puedes configurarlo
 
 Elimina la caché de Gradle:
 
-\`\`\`cmd
+```cmd
 cd android
 rmdir /s /q .gradle
 .\gradlew clean --no-daemon
 .\gradlew assembleDebug --no-daemon
-\`\`\`
+```
 
 ### Verificar qué Java usa Gradle
 
-\`\`\`cmd
+```cmd
 cd android
 .\gradlew -version
-\`\`\`
+```
 
 Esto mostrará qué versión de Java está usando Gradle actualmente.

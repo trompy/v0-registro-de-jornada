@@ -39,9 +39,9 @@ Esto creará:
 
 ## ¿Cómo funciona?
 
-\`\`\`
+```
 Empleado ficha → Trigger en BD → Se agrega a cola → App procesa cola cada 10s → Envía push a admins
-\`\`\`
+```
 
 - La app revisa cada **10 segundos** si hay notificaciones pendientes
 - Las envía automáticamente usando Firebase Cloud Messaging
@@ -75,5 +75,5 @@ Empleado ficha → Trigger en BD → Se agrega a cola → App procesa cola cada 
 
 **Quiero ver las notificaciones pendientes:**
 Ejecuta en SQL Editor:
-\`\`\`sql
+```sql
 SELECT * FROM notification_queue WHERE processed = false;

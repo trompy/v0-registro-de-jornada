@@ -4,10 +4,10 @@
 
 El sistema de diagnóstico de v0 muestra este warning:
 
-\`\`\`
+```
 Warning: A sensitive environment "NEXT_PUBLIC_FIREBASE_VAPID_KEY" is exposed 
 to the client in file "@v0/lib/fcm-utils", which can be a potential security risk.
-\`\`\`
+```
 
 ## Por Qué Puedes Ignorarlo Con Confianza
 
@@ -43,13 +43,13 @@ Solo permite **RECIBIR** notificaciones, no enviarlas.
 
 Tu sistema tiene las siguientes capas de seguridad:
 
-\`\`\`
+```
 ✅ VAPID Key (pública)     → En cliente (CORRECTO)
 ✅ Server Key (privada)    → En Supabase Secrets (PROTEGIDA)
 ✅ Edge Functions          → Autenticadas con service role
 ✅ Tokens FCM              → Protegidos con RLS en base de datos
 ✅ API Endpoints           → Requieren autenticación de usuario
-\`\`\`
+```
 
 ### 5. El Sistema de v0 No Puede Distinguir
 

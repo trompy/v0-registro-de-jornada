@@ -24,10 +24,10 @@ Sigue estos 4 pasos en orden:
 4. En la parte superior, busca el botón **"Manage secrets"** o **"Configure"**
 5. Agrega este secreto:
 
-\`\`\`
+```
 Nombre: FIREBASE_SERVER_KEY
 Valor: (pega aquí la clave de Firebase del Paso 1)
-\`\`\`
+```
 
 **Nota:** Los otros dos secretos (SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY) ya están disponibles automáticamente en las Edge Functions, no necesitas agregarlos manualmente.
 
@@ -44,11 +44,11 @@ Valor: (pega aquí la clave de Firebase del Paso 1)
 
 Ahora ejecuta este SQL en el SQL Editor:
 
-\`\`\`sql
+```sql
 -- Configurar variables para los triggers
 ALTER DATABASE postgres SET app.supabase_url = 'https://xscfnhtdiwqzwrqujlxz.supabase.co';
 ALTER DATABASE postgres SET app.supabase_service_role_key = 'TU_SERVICE_ROLE_KEY_AQUI';
-\`\`\`
+```
 
 Reemplaza:
 - `https://xscfnhtdiwqzwrqujlxz.supabase.co` con tu URL real

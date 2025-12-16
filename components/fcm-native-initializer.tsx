@@ -6,7 +6,7 @@ import { fcmNative } from "@/lib/fcm-native"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Bell, CheckCircle2, AlertCircle } from "lucide-react"
-import { createClient } from "@/lib/supabase/client"
+import { createBrowserClient } from "@supabase/ssr"
 
 interface FCMNativeInitializerProps {
   mode?: "full" | "headless"
@@ -54,27 +54,6 @@ export function FCMNativeInitializer({ mode = "full" }: FCMNativeInitializerProp
             setIsEnabled(true)
             await PushNotifications.register()
             setStatusMessage("Permisos ya concedidos. Registrando...")
-            // Verificar si el token se guardó correctamente después de un breve delay
-            setTimeout(async () => {
-              try {
-                const supabase = createClient()
-                const { data: { user } } = await supabase.auth.getUser()
-                if (user) {
-                  const { data: tokens } = await supabase
-                    .from("fcm_tokens")
-                    .select("token")
-                    .eq("user_id", user.id)
-                    .eq("is_active", true)
-                    .limit(1)
-                  if (tokens && tokens.length > 0) {
-                    setIsEnabled(true)
-                    setStatusMessage("Notificaciones activas")
-                  }
-                }
-              } catch (e) {
-                console.error("Error verificando token:", e)
-              }
-            }, 2000)
           } else if (permStatus.receive === "prompt" || permStatus.receive === "prompt-with-rationale") {
             // But usually better to let user click. However, if headless, we might want to trigger it if appropriate
             // For now, in headless mode, we won't force-prompt to avoid annoyance unless explicitly asked.
@@ -102,7 +81,10 @@ export function FCMNativeInitializer({ mode = "full" }: FCMNativeInitializerProp
   useEffect(() => {
     if (!isNative) return
 
-    const supabase = createClient()
+    const supabase = createBrowserClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    )
 
     const {
       data: { subscription },
@@ -149,30 +131,7 @@ export function FCMNativeInitializer({ mode = "full" }: FCMNativeInitializerProp
 
       if (granted) {
         setStatusMessage("¡Notificaciones activadas correctamente!")
-        console.log("[v0] Notificaciones push nativas habilitadas")
-        // Verificar si el token se guardó correctamente después de un breve delay
-        setTimeout(async () => {
-          try {
-            const supabase = createClient()
-            const { data: { user } } = await supabase.auth.getUser()
-            if (user) {
-              const { data: tokens } = await supabase
-                .from("fcm_tokens")
-                .select("token")
-                .eq("user_id", user.id)
-                .eq("is_active", true)
-                .limit(1)
-              if (tokens && tokens.length > 0) {
-                setIsEnabled(true)
-                setStatusMessage("Dispositivo registrado correctamente")
-              } else {
-                setStatusMessage("Esperando registro del token...")
-              }
-            }
-          } catch (e) {
-            console.error("Error verificando token:", e)
-          }
-        }, 2000)
+        console.log("[v0] FCMNativeInitializer - Notificaciones push nativas habilitadas")
       } else {
         setStatusMessage("Permisos denegados. Ve a ajustes para activarlos.")
         console.log("[v0] FCMNativeInitializer - Permisos denegados por el usuario")

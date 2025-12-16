@@ -15,11 +15,11 @@ He configurado el proyecto para usar **Java 17** que viene incluido con Android 
 
 ### Opción 1: Desde la Terminal (Recomendado)
 
-\`\`\`cmd
+```cmd
 cd android
 gradlew clean
 gradlew assembleDebug
-\`\`\`
+```
 
 ### Opción 2: Desde Android Studio
 
@@ -35,18 +35,18 @@ Si el error persiste, necesitas verificar dónde está instalado Java en tu máq
 ### Encontrar Java en Windows:
 
 Abre CMD y ejecuta:
-\`\`\`cmd
+```cmd
 java -version
-\`\`\`
+```
 
 Si no aparece Java, instala:
 - **Java 17 JDK** desde: https://adoptium.net/es/temurin/releases/?version=17
 
 O usa el JDK que viene con Android Studio ubicado en:
-\`\`\`
+```
 C:\Program Files\Android\Android Studio\jbr
-\`\`\`
+```
 
 Luego actualiza la ruta en **android/gradle.properties**:
-\`\`\`properties
+```properties
 org.gradle.java.home=C:\\Program Files\\Android\\Android Studio\\jbr

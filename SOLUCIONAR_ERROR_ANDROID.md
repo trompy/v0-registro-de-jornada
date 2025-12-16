@@ -24,7 +24,7 @@ Android Studio tiene archivos en caché que no se han actualizado después de lo
 
 ### Opción 2: Limpieza desde Terminal (Recomendado)
 
-\`\`\`bash
+```bash
 # Ir a la carpeta android
 cd android
 
@@ -52,7 +52,7 @@ npx cap sync android
 # Compilar desde cero
 cd android
 ./gradlew assembleDebug
-\`\`\`
+```
 
 ### Opción 3: Si persiste el error
 
@@ -61,13 +61,13 @@ Si después de limpiar el caché aún ves errores:
 1. **Cerrar Android Studio completamente**
 
 2. **Eliminar carpetas de caché del proyecto:**
-   \`\`\`bash
+   ```bash
    # Desde la carpeta raíz del proyecto
    rm -rf android/.idea
    rm -rf android/.gradle
    rm -rf android/app/build
    rm -rf android/build
-   \`\`\`
+   ```
 
 3. **Volver a abrir el proyecto en Android Studio**
 
@@ -76,9 +76,9 @@ Si después de limpiar el caché aún ves errores:
 ## Verificación
 
 El archivo `LocationService.java` correcto debe estar en:
-\`\`\`
+```
 android/app/src/main/java/com/example/app/LocationService.java
-\`\`\`
+```
 
 Y NO debe contener imports de:
 - `com.google.android.gms.location.FusedLocationProviderClient`

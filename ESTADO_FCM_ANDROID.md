@@ -15,14 +15,14 @@
    - Ver ejemplos en `android/build.gradle.example` y `android/app/build.gradle.example`
 
 2. **Sincronizar proyecto Android**
-   \`\`\`bash
+   ```bash
    npx cap sync android
-   \`\`\`
+   ```
 
 3. **Abrir en Android Studio**
-   \`\`\`bash
+   ```bash
    npx cap open android
-   \`\`\`
+   ```
 
 4. **Compilar APK**
    - Build > Build Bundle(s) / APK(s) > Build APK(s)

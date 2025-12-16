@@ -16,22 +16,22 @@
 ### 1. Construir para Android
 Usa el comando especial que construye específicamente para Android:
 
-\`\`\`bash
+```bash
 npm run build:android
-\`\`\`
+```
 
 O ejecuta todo el proceso de una vez:
 
-\`\`\`bash
+```bash
 npm run cap:build
-\`\`\`
+```
 
 Esto construye la app en modo estático y sincroniza con Android automáticamente.
 
 ### 2. Abrir en Android Studio
-\`\`\`bash
+```bash
 npx cap open android
-\`\`\`
+```
 
 O manualmente:
 1. Abre Android Studio
@@ -53,7 +53,7 @@ O manualmente:
 ### Hacer Cambios para Android
 Cada vez que hagas cambios en tu código Next.js:
 
-\`\`\`bash
+```bash
 # Opción 1: Todo en un comando
 npm run cap:build
 
@@ -61,16 +61,16 @@ npm run cap:build
 npm run build:android
 npx cap sync android
 # Luego ejecuta en Android Studio
-\`\`\`
+```
 
 ### Desplegar a Vercel (Web)
 Para la versión web, simplemente haz push a tu repositorio:
 
-\`\`\`bash
+```bash
 git add .
 git commit -m "tus cambios"
 git push
-\`\`\`
+```
 
 Vercel automáticamente construirá la versión web con todas las funcionalidades del servidor.
 
@@ -99,13 +99,13 @@ La app ya está configurada con los siguientes permisos en `android/app/src/main
 ## Publicar en Google Play Store
 
 ### 1. Generar Keystore
-\`\`\`bash
+```bash
 keytool -genkey -v -keystore my-release-key.keystore -alias my-key-alias -keyalg RSA -keysize 2048 -validity 10000
-\`\`\`
+```
 
 ### 2. Configurar Firma
 Edita `android/app/build.gradle` y agrega:
-\`\`\`gradle
+```gradle
 android {
     signingConfigs {
         release {
@@ -121,7 +121,7 @@ android {
         }
     }
 }
-\`\`\`
+```
 
 ### 3. Generar APK/Bundle
 En Android Studio:
@@ -140,32 +140,32 @@ En Android Studio:
 
 ### Error: "SDK location not found"
 Crea un archivo `android/local.properties`:
-\`\`\`
+```
 sdk.dir=/ruta/a/tu/Android/Sdk
-\`\`\`
+```
 
 ### Error de Gradle
-\`\`\`bash
+```bash
 cd android
 ./gradlew clean
 cd ..
 npx cap sync android
-\`\`\`
+```
 
 ### La app no se conecta a Supabase
 Verifica que las variables de entorno estén configuradas correctamente. Las variables de Supabase deben estar en el código (no en .env) para que funcionen en la exportación estática.
 
 ### Los cambios no aparecen en el APK
 Asegúrate de usar el comando correcto:
-\`\`\`bash
+```bash
 npm run cap:build
-\`\`\`
+```
 
 No uses `npm run build` para Android, ya que ese comando es para la versión web.
 
 ## Comandos Rápidos
 
-\`\`\`bash
+```bash
 # Para Android
 npm run cap:build          # Construir y sincronizar para Android
 npx cap open android       # Abrir Android Studio
@@ -175,7 +175,7 @@ npm run dev                # Servidor de desarrollo
 
 # Para Web (Vercel)
 git push                   # Desplegar automáticamente
-\`\`\`
+```
 
 ## Recursos Adicionales
 - [Documentación de Capacitor](https://capacitorjs.com/docs)

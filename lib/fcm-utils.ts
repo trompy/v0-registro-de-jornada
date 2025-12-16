@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/client"
+import { createBrowserClient } from "@supabase/ssr"
 import { getVapidKey } from "@/app/actions/get-vapid-key"
 import { Capacitor } from "@capacitor/core"
 import { PushNotifications } from "@capacitor/push-notifications"
@@ -272,7 +272,10 @@ export async function requestFCMToken(): Promise<string | null> {
  */
 export async function saveFCMToken(userId: string, companyId: string, token: string) {
   try {
-    const supabase = createClient()
+    const supabase = createBrowserClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    )
 
     let deviceType = "web"
     const isNative = isNativePlatform()
@@ -332,7 +335,10 @@ export async function saveFCMToken(userId: string, companyId: string, token: str
  */
 export async function removeFCMToken(token: string) {
   try {
-    const supabase = createClient()
+    const supabase = createBrowserClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    )
 
     const { error } = await supabase.from("fcm_tokens").update({ is_active: false }).eq("token", token)
 

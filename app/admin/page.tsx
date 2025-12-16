@@ -1,17 +1,12 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-
-// Log inmediato al cargar el módulo - se ejecuta cuando el módulo se importa
-if (typeof window !== "undefined") {
-  console.log("[v0] 🔵 ADMIN PAGE: Módulo cargado - ", new Date().toISOString())
-}
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X } from "lucide-react"
+import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X, User } from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
 import { WorkCentersTab } from "@/components/admin/work-centers-tab"
 import { ManualEmployeeForm } from "@/components/manual-employee-form"
@@ -21,17 +16,18 @@ import { VacationManagementTab } from "@/components/admin/vacation-management-ta
 import { TimeRecordsTab } from "@/components/admin/time-records-tab"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
-import { HolidaysManagement } from "@/components/admin/holidays-management"
 import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { Capacitor } from "@capacitor/core"
-import { CompanySettingsTab } from "@/components/admin/company-settings-tab"
-import { FCMTokenManager } from "@/components/fcm-token-manager"
+import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
+import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
+import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
+
+console.log("[v0] Admin page - Platform detection:", {
+  isNative: Capacitor.isNativePlatform(),
+  platform: Capacitor.getPlatform(),
+})
 
 export default function AdminPage() {
-  // Log síncrono - se ejecuta inmediatamente cuando el componente se renderiza
-  console.log("[v0] ===== ADMIN PAGE: Componente renderizado ===== ", new Date().toISOString())
-  console.log("[v0] ADMIN PAGE: URL actual:", typeof window !== "undefined" ? window.location.href : "SSR")
-  
   const [employees, setEmployees] = useState<any[]>([])
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [timeRecords, setTimeRecords] = useState<any[]>([])
@@ -51,9 +47,6 @@ export default function AdminPage() {
   const [pendingRequests, setPendingRequests] = useState<any[]>([])
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
   const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-  const authCheckedRef = useRef(false)
-  
-  console.log("[v0] ADMIN PAGE: Estado inicial - selectedCompanyId:", selectedCompanyId, "companyLoading:", companyLoading)
 
   const fetchData = useCallback(
     async (skipLoading = false) => {
@@ -63,226 +56,28 @@ export default function AdminPage() {
       }
 
       try {
-        // Agregar timeout para evitar carga infinita
-        const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error("Timeout cargando datos")), 20000)
-        )
-
-        // En Android, dar más tiempo para que la sesión se sincronice
-        const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
-        let user = null
-        let userError = null
-        
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:46',message:'ADMIN: Inicio de fetchData',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
-        // #endregion
-        console.log("[v0] ===== ADMIN PAGE: Iniciando fetchData =====")
-        
-        // Si acabamos de hacer login, esperar un poco más
-        const justLoggedIn = localStorage.getItem("just_logged_in") === "true"
-        
-        // #region agent log
-        const authKeysBefore = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
-        fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:65',message:'ADMIN: Estado inicial de localStorage',data:{justLoggedIn,authKeys:authKeysBefore,isNative},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-        // #endregion
-        
-        if (justLoggedIn && isNative) {
-          console.log("[v0] ⏳ ADMIN: Login reciente detectado, esperando sincronización...")
-          await new Promise(resolve => setTimeout(resolve, 2000))
-          localStorage.removeItem("just_logged_in")
-        }
-        
-        // Intentar obtener usuario con reintentos en Android
-        const maxRetries = isNative ? 5 : 1
-        
-        // CRÍTICO: Forzar que el cliente lea la sesión desde localStorage antes de intentar getUser
-        if (isNative) {
-          console.log("[v0] 🔄 ADMIN: Forzando lectura de sesión desde localStorage...")
-          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-          const storedAuth = localStorage.getItem(storageKey)
-          if (storedAuth) {
-            try {
-              const authData = JSON.parse(storedAuth)
-              if (authData.access_token && authData.refresh_token) {
-                console.log("[v0] 🔄 ADMIN: Restaurando sesión desde localStorage antes de getUser...")
-                const { data: restoredSession, error: restoreError } = await supabase.auth.setSession({
-                  access_token: authData.access_token,
-                  refresh_token: authData.refresh_token,
-                })
-                if (restoredSession?.session && !restoreError) {
-                  console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente antes de getUser")
-                } else {
-                  console.log("[v0] ⚠️ ADMIN: Error restaurando sesión:", restoreError)
-                }
-              }
-            } catch (e) {
-              console.error("[v0] Error parseando sesión:", e)
-            }
-          } else {
-            console.log("[v0] ⚠️ ADMIN: No hay sesión en localStorage para restaurar")
-          }
-        }
-        
-        for (let i = 0; i < maxRetries; i++) {
-          try {
-            // Primero intentar getSession para asegurar que la sesión esté disponible
-            if (isNative && i === 0) {
-              // #region agent log
-              fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:77',message:'ADMIN: Llamando getSession',data:{attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-              // #endregion
-              
-              // Forzar recarga de sesión desde localStorage
-              const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
-              
-              // #region agent log
-              fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:79',message:'ADMIN: Resultado de getSession',data:{hasSession:!!sessionData?.session,userId:sessionData?.session?.user?.id,error:sessionError?.message||null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-              // #endregion
-              
-              console.log(`[v0] ADMIN: Sesión disponible: ${sessionData?.session ? '✅' : '❌'}`, sessionError ? `Error: ${sessionError.message}` : '')
-              
-              // Si no hay sesión pero hay tokens en localStorage, intentar restaurar la sesión
-              if (!sessionData?.session && !sessionError) {
-                console.log("[v0] ⚠️ ADMIN: No hay sesión, intentando recuperar desde localStorage...")
-                
-                // Intentar restaurar sesión desde localStorage usando el storageKey correcto
-                const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-                const storedAuth = localStorage.getItem(storageKey)
-                
-                if (storedAuth) {
-                  console.log("[v0] 🔄 ADMIN: Sesión encontrada en localStorage, intentando restaurar...")
-                  try {
-                    const authData = JSON.parse(storedAuth)
-                    if (authData.refresh_token) {
-                      console.log("[v0] 🔄 ADMIN: Restaurando sesión con refresh token...")
-                      const { data: restoredSession, error: restoreError } = await supabase.auth.refreshSession({
-                        refresh_token: authData.refresh_token
-                      })
-                      if (restoredSession?.session && !restoreError) {
-                        console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente")
-                      } else {
-                        console.log("[v0] ❌ ADMIN: Error restaurando sesión:", restoreError)
-                      }
-                    } else {
-                      console.log("[v0] ⚠️ ADMIN: Sesión en localStorage no tiene refresh_token")
-                    }
-                  } catch (e) {
-                    console.error("[v0] Error parseando o restaurando sesión:", e)
-                  }
-                } else {
-                  console.log("[v0] ⚠️ ADMIN: No hay sesión en localStorage (clave: " + storageKey + ")")
-                }
-                
-                // Esperar un poco más y reintentar
-                await new Promise(resolve => setTimeout(resolve, 1000))
-              }
-            }
-            
-            // #region agent log
-            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:87',message:'ADMIN: Llamando getUser',data:{attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-            // #endregion
-            
-            const userPromise = supabase.auth.getUser()
-            const result = await Promise.race([userPromise, timeoutPromise]) as any
-            user = result?.data?.user
-            userError = result?.error
-            
-            // #region agent log
-            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:92',message:'ADMIN: Resultado de getUser',data:{hasUser:!!user,userId:user?.id,error:userError?.message||null,attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-            // #endregion
-            
-            console.log(`[v0] ADMIN: Intento ${i + 1} - getUser resultado:`, {
-              hasUser: !!user,
-              userId: user?.id,
-              error: userError?.message || null,
-              errorCode: userError?.status || null
-            })
-            
-            if (user && !userError) {
-              console.log(`[v0] ✅ ADMIN: Usuario encontrado (intento ${i + 1})`)
-              break // Usuario encontrado, salir del loop
-            }
-            
-            if (i < maxRetries - 1) {
-              console.log(`[v0] ⏳ ADMIN: Reintentando obtener usuario (${i + 1}/${maxRetries})...`)
-              await new Promise(resolve => setTimeout(resolve, 1000))
-            }
-          } catch (err: any) {
-            userError = err
-            // #region agent log
-            fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:101',message:'ADMIN: Error en intento',data:{error:err?.message||String(err),attempt:i+1},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-            // #endregion
-            if (i < maxRetries - 1) {
-              await new Promise(resolve => setTimeout(resolve, 1000))
-            }
-          }
-        }
-
-        if (userError) {
-          // #region agent log
-          const authKeysFinal = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
-          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-          const storedAuth = localStorage.getItem(storageKey)
-          fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:109',message:'ADMIN: Error después de reintentos - redirigiendo a login',data:{error:userError?.message||String(userError),errorCode:userError?.status||null,authKeys:authKeysFinal,hasStoredAuth:!!storedAuth,storedAuthLength:storedAuth?.length||0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-          // #endregion
-          console.error("[v0] ❌ ADMIN: Error obteniendo usuario después de reintentos:", userError)
-          console.error("[v0] ❌ ADMIN: Detalles del error:", {
-            message: userError?.message,
-            status: userError?.status,
-            name: userError?.name
-          })
-          console.error("[v0] ❌ ADMIN: Estado de localStorage:", {
-            authKeys: authKeysFinal,
-            storedAuthExists: !!storedAuth,
-            storedAuthLength: storedAuth?.length || 0
-          })
-          window.location.href = "/login"
-          return
-        }
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
 
         if (!user) {
-          // #region agent log
-          const authKeysFinal = Object.keys(localStorage).filter(k=>k.includes('auth')||k.includes('supabase')||k.startsWith('sb-'))
-          const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-          const storedAuth = localStorage.getItem(storageKey)
-          fetch('http://127.0.0.1:7242/ingest/70fdc30f-94bc-4491-bc77-70a3294ac5a0',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'admin/page.tsx:115',message:'ADMIN: No hay usuario después de reintentos - redirigiendo a login',data:{authKeys:authKeysFinal,hasStoredAuth:!!storedAuth,storedAuthLength:storedAuth?.length||0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-          // #endregion
-          console.log("[v0] ❌ ADMIN: No hay usuario después de reintentos, redirigiendo a login")
-          console.log("[v0] ❌ ADMIN: Estado de localStorage:", {
-            authKeys: authKeysFinal,
-            storedAuthExists: !!storedAuth,
-            storedAuthLength: storedAuth?.length || 0
-          })
           window.location.href = "/login"
           return
         }
-        
-        console.log("[v0] ✅ ADMIN: Usuario encontrado después de todos los reintentos:", user.id)
 
         if (!selectedCompanyId) {
-          console.log("[v0] ⚠️ ADMIN: No hay empresa seleccionada, esperando...")
-          console.log("[v0] ⚠️ ADMIN: selectedCompanyId:", selectedCompanyId, "companyLoading:", companyLoading)
           setIsLoading(false)
           return
         }
 
-        console.log("[v0] ADMIN: Buscando perfil para usuario:", user.id, "empresa:", selectedCompanyId)
-        const { data: profileData, error: profileError } = await supabase
+        const { data: profileData } = await supabase
           .from("profiles")
           .select("role, company_id")
           .eq("id", user.id)
           .eq("company_id", selectedCompanyId)
           .single()
 
-        console.log("[v0] ADMIN: Resultado de búsqueda de perfil:", {
-          hasProfile: !!profileData,
-          role: profileData?.role,
-          companyId: profileData?.company_id,
-          error: profileError?.message || null
-        })
-
         if (!profileData) {
-          console.error("[v0] ❌ ADMIN: No se encontró perfil para usuario:", user.id, "empresa:", selectedCompanyId)
-          console.error("[v0] ❌ ADMIN: Error de perfil:", profileError)
           window.location.href = "/login"
           return
         }
@@ -301,8 +96,7 @@ export default function AdminPage() {
         const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
         setCompanyInfo(company)
-        // Asegurar que companySettings tenga logo_url
-        setCompanySettings(company ? { ...company, logo_url: company.logo_url || null } : null)
+        setCompanySettings(company)
 
         const employeesData = await getActiveEmployees(companyId)
         setEmployees(employeesData)
@@ -315,16 +109,22 @@ export default function AdminPage() {
 
         setWorkCenters(centers || [])
 
-        // Obtener todos los registros para calcular estadísticas correctamente
-        const { data: allRecords } = await supabase
+        const { count: activeCount } = await supabase
           .from("time_records")
-          .select("clock_out_time")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .is("clock_out_time", null)
+
+        const { count: totalCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
           .eq("company_id", companyId)
 
-        // Calcular estadísticas desde los datos obtenidos
-        const activeCount = allRecords?.filter((r) => !r.clock_out_time).length || 0
-        const totalCount = allRecords?.length || 0
-        const completedCount = allRecords?.filter((r) => r.clock_out_time !== null).length || 0
+        const { count: completedCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .not("clock_out_time", "is", null)
 
         const today = new Date().toISOString().split("T")[0]
         const { count: vacationCount } = await supabase
@@ -418,19 +218,8 @@ export default function AdminPage() {
 
           setTimeRecords(mappedRecords)
         }
-      } catch (error: any) {
+      } catch (error) {
         console.error("Error fetching data:", error)
-        // Si es un timeout, mostrar mensaje y redirigir
-        if (error?.message?.includes("Timeout")) {
-          console.error("[v0] Timeout cargando datos del admin")
-          alert("La carga está tardando demasiado. Por favor, intenta nuevamente.")
-          window.location.href = "/login"
-          return
-        }
-        // Asegurar que siempre se quite el loading
-        if (!skipLoading) {
-          setIsLoading(false)
-        }
       } finally {
         if (!skipLoading) {
           setIsLoading(false)
@@ -482,77 +271,6 @@ export default function AdminPage() {
     }
   }
 
-  // Verificación de autenticación temprana - se ejecuta una sola vez al montar
-  useEffect(() => {
-    if (authCheckedRef.current) return
-    authCheckedRef.current = true
-    
-    const checkAuth = async () => {
-      console.log("[v0] ===== ADMIN PAGE: Verificación temprana de autenticación =====")
-      const supabase = createClient()
-      const isNative = typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform()
-      
-      // Forzar restauración de sesión desde localStorage
-      if (isNative) {
-        console.log("[v0] 🔄 ADMIN: Verificación temprana - Forzando lectura de sesión desde localStorage...")
-        const storageKey = `sb-hvprrajzvzsgmrfitmbb-auth-token`
-        const storedAuth = localStorage.getItem(storageKey)
-        if (storedAuth) {
-          try {
-            const authData = JSON.parse(storedAuth)
-            if (authData.access_token && authData.refresh_token) {
-              console.log("[v0] 🔄 ADMIN: Restaurando sesión desde localStorage en verificación temprana...")
-              const { data: restoredSession, error: restoreError } = await supabase.auth.setSession({
-                access_token: authData.access_token,
-                refresh_token: authData.refresh_token,
-              })
-              if (restoredSession?.session && !restoreError) {
-                console.log("[v0] ✅ ADMIN: Sesión restaurada exitosamente en verificación temprana")
-              } else {
-                console.log("[v0] ⚠️ ADMIN: Error restaurando sesión en verificación temprana:", restoreError)
-              }
-            }
-          } catch (e) {
-            console.error("[v0] Error parseando sesión en verificación temprana:", e)
-          }
-        }
-      }
-      
-      // Verificar sesión primero
-      const { data: { session: checkSession }, error: sessionCheckError } = await supabase.auth.getSession()
-      console.log("[v0] ADMIN: Verificación temprana - getSession resultado:", {
-        hasSession: !!checkSession,
-        userId: checkSession?.user?.id,
-        error: sessionCheckError?.message || null
-      })
-      
-      // Verificar usuario
-      const { data: { user }, error: userError } = await supabase.auth.getUser()
-      
-      console.log("[v0] ADMIN: Verificación temprana - getUser resultado:", {
-        hasUser: !!user,
-        userId: user?.id,
-        error: userError?.message || null,
-        errorStatus: userError?.status || null
-      })
-      
-      if (userError || !user) {
-        console.error("[v0] ❌ ADMIN: Usuario no autenticado en verificación temprana, redirigiendo a login")
-        console.error("[v0] ❌ ADMIN: Error completo:", userError)
-        console.error("[v0] ❌ ADMIN: Estado de localStorage:", {
-          storageKey: `sb-hvprrajzvzsgmrfitmbb-auth-token`,
-          exists: !!localStorage.getItem(`sb-hvprrajzvzsgmrfitmbb-auth-token`)
-        })
-        window.location.href = "/login"
-        return
-      }
-      
-      console.log("[v0] ✅ ADMIN: Usuario autenticado en verificación temprana:", user.id)
-    }
-    
-    checkAuth()
-  }, [])
-  
   useEffect(() => {
     if (selectedCompanyId && !companyLoading) {
       fetchData()
@@ -564,7 +282,6 @@ export default function AdminPage() {
     if (!selectedCompanyId || companyLoading) return
 
     const supabase = createClient()
-    console.log("[v0] 🔌 Iniciando suscripción a time_records para empresa:", selectedCompanyId)
 
     // Suscripción a cambios en time_records
     const channel = supabase
@@ -578,8 +295,6 @@ export default function AdminPage() {
           filter: `company_id=eq.${selectedCompanyId}`,
         },
         (payload) => {
-          console.log("[v0] 🔔 Cambio detectado en time_records:", payload.eventType)
-
           // Limpiar timeout anterior si existe (debounce)
           if (refreshTimeoutRef.current) {
             clearTimeout(refreshTimeoutRef.current)
@@ -587,23 +302,19 @@ export default function AdminPage() {
 
           // Refrescar datos cuando hay cambios (con un pequeño delay para evitar múltiples refrescos)
           refreshTimeoutRef.current = setTimeout(() => {
-            console.log("[v0] 🔄 Refrescando datos del dashboard...")
             fetchData(true)
           }, 1000)
         },
       )
       .subscribe((status) => {
-        console.log("[v0] Estado de suscripción en tiempo real:", status)
         if (status === "SUBSCRIBED") {
-          console.log("[v0] ✅ Suscripción activa - Los cambios se actualizarán automáticamente")
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("[v0] ❌ Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
+          console.error("Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
         }
       })
 
     // Limpiar suscripción y timeout al desmontar
     return () => {
-      console.log("[v0] Limpiando suscripción en tiempo real")
       if (refreshTimeoutRef.current) {
         clearTimeout(refreshTimeoutRef.current)
         refreshTimeoutRef.current = null
@@ -614,10 +325,15 @@ export default function AdminPage() {
 
   if (isLoading || companyLoading) {
     return (
-      <div className="grid w-full grid-cols-5 gap-1 p-1 rounded-lg h-auto bg-sidebar">
-        <div className="text-center space-y-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="text-gray-600">Cargando panel de administración...</p>
+      <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-blue-50 via-background to-cyan-50">
+        <div className="text-center space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg">
+            <div className="animate-spin rounded-full h-10 w-10 border-4 border-white border-t-transparent"></div>
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">Cargando Panel de Administración</h2>
+            <p className="mt-2 text-sm text-muted-foreground">Obteniendo información de la empresa...</p>
+          </div>
         </div>
       </div>
     )
@@ -637,20 +353,7 @@ export default function AdminPage() {
               >
                 {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </Button>
-              {companySettings?.logo_url && (
-                <div className="relative h-10 w-10 sm:h-12 sm:w-12 rounded-lg overflow-hidden bg-white/20 border-2 border-white/40 flex-shrink-0 shadow-md">
-                  <img
-                    src={companySettings.logo_url}
-                    alt="Logo empresa"
-                    className="h-full w-full object-contain p-1.5"
-                    onError={(e) => {
-                      // Si falla la carga, ocultar el logo
-                      e.currentTarget.style.display = 'none'
-                    }}
-                  />
-                </div>
-              )}
-              <div className="min-w-0">
+              <div>
                 <h1 className="text-lg font-semibold leading-4 text-white">Panel Admin</h1>
                 <p className="text-sm text-blue-50 truncate max-w-[200px]">
                   {companyInfo?.company_name || "Tu empresa"}
@@ -661,36 +364,6 @@ export default function AdminPage() {
             <div className="flex items-center gap-2">
               <CompanySwitcher />
               {adminId && <AdminNotifications userId={adminId} />}
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="hidden sm:flex bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4 mr-1" />
-                  <span className="hidden xs:inline">Código</span>
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                size="icon"
-                variant="outline"
-                className="sm:hidden bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4" />
-                </Link>
-              </Button>
-
-              <div className="hidden sm:flex items-center gap-2 text-white">
-                <Building2 className="h-4 w-4" />
-                <Badge variant="outline" className="hidden xs:inline bg-white/10 text-white border-white/20">
-                  Admin
-                </Badge>
-              </div>
-
               <Button
                 variant="outline"
                 size="sm"
@@ -785,13 +458,30 @@ export default function AdminPage() {
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
             </Button>
+            <Button
+              variant={activeTab === "profile" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("profile")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <User className="h-4 w-4 mr-2" />
+              Perfil
+            </Button>
           </div>
+        </div>
+      )}
+
+      {adminId && Capacitor.isNativePlatform() && (
+        <div className="hidden">
+          <FCMNativeInitializer mode="background" />
         </div>
       )}
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-7 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          <TabsList className="grid w-full grid-cols-8 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -847,6 +537,14 @@ export default function AdminPage() {
               <Building2 className="h-5 w-5" />
               <span className="hidden sm:inline">Empresa</span>
               <span className="sm:hidden text-[10px]">Emp.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="profile"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <User className="h-5 w-5" />
+              <span className="hidden sm:inline">Perfil</span>
+              <span className="sm:hidden text-[10px]">Perf.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -1111,7 +809,7 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="vacations" className="space-y-6 mt-6">
-            <VacationManagementTab adminId={adminId} employees={employees} />
+            <VacationManagementTab adminId={adminId} employees={employees} companyId={selectedCompanyId} />
           </TabsContent>
 
           <TabsContent value="time-records" className="space-y-6 mt-6">
@@ -1119,11 +817,11 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="company" className="space-y-6 mt-6">
-            <div className="space-y-4">
-              <FCMTokenManager key="fcm-token-manager-admin" />
-              <CompanySettingsTab settings={companySettings} />
-              {selectedCompanyId && adminId && <HolidaysManagement companyId={selectedCompanyId} userId={adminId} />}
-            </div>
+            <CompanyManagementTab companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="profile" className="space-y-6 mt-6">
+            <ProfileTab userId={adminId} />
           </TabsContent>
         </Tabs>
       </div>

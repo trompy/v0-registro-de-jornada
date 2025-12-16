@@ -4,26 +4,26 @@ El error de repositorios persiste debido a la caché de Gradle. Sigue estos paso
 
 ## Paso 1: Detener todos los daemons de Gradle
 
-\`\`\`cmd
+```cmd
 cd C:\proyectos\registro-jornada\android
 .\gradlew --stop
-\`\`\`
+```
 
 ## Paso 2: Eliminar carpetas de build y caché
 
-\`\`\`cmd
+```cmd
 rmdir /s /q build
 rmdir /s /q app\build
 rmdir /s /q .gradle
 rmdir /s /q %USERPROFILE%\.gradle\caches
-\`\`\`
+```
 
 ## Paso 3: Compilar con información detallada
 
-\`\`\`cmd
+```cmd
 .\gradlew clean --no-daemon
 .\gradlew assembleDebug --no-daemon --info
-\`\`\`
+```
 
 El flag `--no-daemon` evita que Gradle use procesos en segundo plano con caché antigua.
 

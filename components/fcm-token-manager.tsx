@@ -1,13 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-<<<<<<< HEAD
-import { createClient } from "@/lib/supabase/client"
-import { requestFCMToken, saveFCMToken, onForegroundMessage, isFCMAvailable, requestFCMTokenNative, setupNativeNotificationListeners } from "@/lib/fcm-utils"
-=======
 import { createBrowserClient } from "@supabase/ssr"
 import { requestFCMToken, saveFCMToken, onForegroundMessage, isFCMAvailable } from "@/lib/fcm-utils"
->>>>>>> 4779636e86a1b22d071f01533b35ea29bc7c2732
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Bell, BellOff } from "lucide-react"
@@ -28,14 +23,7 @@ export function FCMTokenManager() {
       setIsEnabled(Notification.permission === "granted")
     }
 
-<<<<<<< HEAD
-    // Verificar tokens existentes al cargar (siempre verificar primero en BD)
-    const checkExistingTokens = async () => {
-      try {
-        const supabase = createClient()
-=======
     checkExistingToken()
->>>>>>> 4779636e86a1b22d071f01533b35ea29bc7c2732
 
     if (isEnabled) {
       setupForegroundListener()
@@ -109,15 +97,10 @@ export function FCMTokenManager() {
         return
       }
 
-<<<<<<< HEAD
-      // Obtener usuario actual
-      const supabase = createClient()
-=======
       const supabase = createBrowserClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       )
->>>>>>> 4779636e86a1b22d071f01533b35ea29bc7c2732
 
       const {
         data: { user },
@@ -181,7 +164,10 @@ export function FCMTokenManager() {
   const handleDisableNotifications = async () => {
     setIsLoading(true)
     try {
-      const supabase = createClient()
+      const supabase = createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      )
 
       const {
         data: { user },

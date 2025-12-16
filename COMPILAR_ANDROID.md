@@ -15,14 +15,14 @@ El error **"ClassNotFoundException: MainActivity"** ha sido corregido creando la
 ## Pasos para Compilar la APK
 
 ### 1. Sincronizar Capacitor
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 
 ### 2. Abrir en Android Studio
-\`\`\`bash
+```bash
 npx cap open android
-\`\`\`
+```
 
 ### 3. En Android Studio:
 - Click en **Build** → **Clean Project**
@@ -30,9 +30,9 @@ npx cap open android
 - Click en **Build** → **Build Bundle(s) / APK(s)** → **Build APK(s)**
 
 ### 4. La APK estará en:
-\`\`\`
+```
 android/app/build/outputs/apk/debug/app-debug.apk
-\`\`\`
+```
 
 ## Verificaciones Antes de Compilar
 
@@ -46,11 +46,11 @@ android/app/build/outputs/apk/debug/app-debug.apk
 Si sigue habiendo errores:
 
 1. **Limpiar caché de Gradle:**
-\`\`\`bash
+```bash
 cd android
 ./gradlew clean
 ./gradlew build
-\`\`\`
+```
 
 2. **Invalidar caché de Android Studio:**
    - File → Invalidate Caches → Invalidate and Restart

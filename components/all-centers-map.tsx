@@ -44,6 +44,23 @@ export function AllCentersMap({ workCenters }: AllCentersMapProps) {
           document.head.appendChild(link)
         }
 
+        if (!document.getElementById("center-tooltip-styles")) {
+          const style = document.createElement("style")
+          style.id = "center-tooltip-styles"
+          style.textContent = `
+            .center-name-tooltip {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+              padding: 0 !important;
+            }
+            .center-name-tooltip::before {
+              display: none !important;
+            }
+          `
+          document.head.appendChild(style)
+        }
+
         // Cargar Leaflet JS
         if (!window.L) {
           console.log("[v0] AllCentersMap: Cargando Leaflet JS...")
@@ -153,6 +170,28 @@ export function AllCentersMap({ workCenters }: AllCentersMapProps) {
             `
 
             marker.bindPopup(popupContent)
+
+            const tooltipContent = `
+              <div style="
+                background: ${center.is_active ? "rgba(34, 197, 94, 0.95)" : "rgba(148, 163, 184, 0.95)"};
+                color: white;
+                padding: 4px 8px;
+                border-radius: 6px;
+                font-weight: 600;
+                font-size: 13px;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+                white-space: nowrap;
+              ">
+                ${center.name}
+              </div>
+            `
+
+            marker.bindTooltip(tooltipContent, {
+              permanent: true,
+              direction: "top",
+              offset: [0, -35],
+              className: "center-name-tooltip",
+            })
 
             // Al hacer click en el marcador, actualizar el centro seleccionado
             marker.on("click", () => {

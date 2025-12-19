@@ -347,7 +347,7 @@ export function WorkCenterForm({ onSuccess }: WorkCenterFormProps) {
 
           {/* Método: Mapa */}
           <TabsContent value="map" className="space-y-4">
-            <div className="h-[400px] rounded-lg overflow-hidden border border-gray-200">
+            <div className="h-[250px] md:h-[400px] rounded-lg overflow-hidden border border-gray-200">
               <LocationMap
                 onLocationSelect={(lat, lng, address) => {
                   setFormData((prev) => ({

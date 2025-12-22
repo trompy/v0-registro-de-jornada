@@ -98,6 +98,9 @@
     "tw-animate-css": "1.3.3",
     "typescript": "^5"
   },
+  "optionalDependencies": {
+    "@capacitor-community/background-geolocation": "1.2.26"
+  },
   "trustedDependencies": [
     "pg-native"
   ]

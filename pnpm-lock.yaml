@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@capacitor-community/background-geolocation':
-        specifier: 1.2.26
-        version: 1.2.26(@capacitor/core@7.0.0)
       '@capacitor/android':
         specifier: ^7.0.0
         version: 7.0.0(@capacitor/core@7.0.0)
@@ -246,6 +243,10 @@ importers:
       typescript:
         specifier: ^5
         version: 5.0.2
+    optionalDependencies:
+      '@capacitor-community/background-geolocation':
+        specifier: 1.2.26
+        version: 1.2.26(@capacitor/core@7.0.0)
 
 packages:
 
@@ -2765,6 +2766,7 @@ snapshots:
   '@capacitor-community/background-geolocation@1.2.26(@capacitor/core@7.0.0)':
     dependencies:
       '@capacitor/core': 7.0.0
+    optional: true
 
   '@capacitor/android@7.0.0(@capacitor/core@7.0.0)':
     dependencies:

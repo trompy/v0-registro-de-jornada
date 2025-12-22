@@ -74,15 +74,18 @@ export async function requestBackgroundLocationPermission(): Promise<boolean> {
     }
 
     try {
-      // Solo intentar importar en plataformas nativas
       if (typeof window !== "undefined" && isNativePlatform()) {
-        const BackgroundGeolocation = await import("@capacitor-community/background-geolocation").catch(() => null)
+        // Import dinámico que solo se ejecuta en dispositivos Android
+        const BackgroundGeolocationModule = await import("@capacitor-community/background-geolocation").catch((err) => {
+          console.log("[v0] Plugin BackgroundGeolocation no disponible:", err.message)
+          return null
+        })
 
-        if (BackgroundGeolocation && BackgroundGeolocation.BackgroundGeolocation) {
-          const permissions = await BackgroundGeolocation.BackgroundGeolocation.requestPermissions()
+        if (BackgroundGeolocationModule?.BackgroundGeolocation) {
+          const permissions = await BackgroundGeolocationModule.BackgroundGeolocation.requestPermissions()
           console.log("[v0] Resultado de permisos de BackgroundGeolocation:", permissions)
 
-          if (permissions && permissions.location === "granted") {
+          if (permissions?.location === "granted") {
             console.log("[v0] ✅ Permisos de ubicación en segundo plano concedidos")
             return true
           }
@@ -95,7 +98,6 @@ export async function requestBackgroundLocationPermission(): Promise<boolean> {
     // Fallback: mostrar instrucciones al usuario
     console.log("[v0] ⚠️ Permisos de ubicación en segundo plano no concedidos")
 
-    // En Android 10+, mostrar diálogo y abrir configuración
     if (Capacitor.getPlatform() === "android") {
       const message =
         "Para que el fichaje automático funcione en segundo plano, necesitas otorgar el permiso de ubicación 'Siempre'.\n\n" +
@@ -108,9 +110,6 @@ export async function requestBackgroundLocationPermission(): Promise<boolean> {
           console.log("[v0] Abriendo configuración de la app...")
         } catch (error) {
           console.log("[v0] No se pudo abrir configuración automáticamente")
-          console.log("[v0] El usuario debe ir manualmente a:")
-          console.log("[v0] Configuración > Aplicaciones > Registro de Jornada > Permisos > Ubicación")
-          console.log("[v0] Y seleccionar 'Permitir todo el tiempo'")
         }
       }
     }

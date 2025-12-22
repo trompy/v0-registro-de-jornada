@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'export',
   outputFileTracingRoot: process.cwd(),
   eslint: {
     ignoreDuringBuilds: true,
@@ -10,6 +11,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  trailingSlash: true,
   webpack: (config, { isServer }) => {
     // Excluir archivos de scripts que usan dependencias nativas no necesarias en producción
     config.externals = config.externals || []

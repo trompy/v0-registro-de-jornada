@@ -21,6 +21,7 @@ import { Capacitor } from "@capacitor/core"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
 import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
 import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
+import { useRouter } from "next/navigation"
 
 console.log("[v0] Admin page - Platform detection:", {
   isNative: Capacitor.isNativePlatform(),
@@ -28,6 +29,7 @@ console.log("[v0] Admin page - Platform detection:", {
 })
 
 export default function AdminPage() {
+  const router = useRouter()
   const [employees, setEmployees] = useState<any[]>([])
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [timeRecords, setTimeRecords] = useState<any[]>([])
@@ -61,7 +63,7 @@ export default function AdminPage() {
         } = await supabase.auth.getUser()
 
         if (!user) {
-          window.location.href = "/login"
+          router.push("/login")
           return
         }
 
@@ -78,14 +80,14 @@ export default function AdminPage() {
           .single()
 
         if (!profileData) {
-          window.location.href = "/login"
+          router.push("/login")
           return
         }
 
         const normalizedRole = profileData.role?.toLowerCase().trim()
 
         if (normalizedRole !== "admin") {
-          window.location.href = "/employee"
+          router.push("/employee")
           return
         }
 
@@ -226,7 +228,7 @@ export default function AdminPage() {
         }
       }
     },
-    [selectedCompanyId],
+    [selectedCompanyId, router],
   )
 
   const handleDeactivate = async (employeeId: string, employeeName: string, employeeEmail: string) => {
@@ -245,7 +247,7 @@ export default function AdminPage() {
   const handleSignOut = async () => {
     const supabase = createClient()
     await supabase.auth.signOut()
-    window.location.href = "/login"
+    router.push("/login")
   }
 
   const handleVacationRequest = async (requestId: string, action: "approved" | "rejected") => {

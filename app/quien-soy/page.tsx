@@ -5,8 +5,10 @@ import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { useRouter } from "next/navigation"
 
 export default function QuienSoyPage() {
+  const router = useRouter()
   const [userData, setUserData] = useState<any>(null)
   const [tokens, setTokens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -98,7 +100,7 @@ export default function QuienSoyPage() {
           <CardContent className="p-6">
             <div className="space-y-4">
               <p>No has iniciado sesión</p>
-              <Button onClick={() => (window.location.href = "/login")}>Ir al Login</Button>
+              <Button onClick={() => router.push("/login")}>Ir al Login</Button>
             </div>
           </CardContent>
         </Card>
@@ -174,7 +176,7 @@ export default function QuienSoyPage() {
                 <strong>No tienes tokens FCM registrados.</strong> Ve a la página /verificar-firebase y haz clic en
                 "Registrar Token" para empezar a recibir notificaciones.
               </p>
-              <Button onClick={() => (window.location.href = "/verificar-firebase")} className="mt-2">
+              <Button onClick={() => router.push("/verificar-firebase")} className="mt-2">
                 Ir a Verificar Firebase
               </Button>
             </div>
@@ -216,7 +218,7 @@ export default function QuienSoyPage() {
       )}
 
       <div className="flex gap-2">
-        <Button onClick={() => (window.location.href = "/")}>Volver al Inicio</Button>
+        <Button onClick={() => router.push("/")}>Volver al Inicio</Button>
         <Button variant="outline" onClick={loadUserData}>
           Recargar Datos
         </Button>

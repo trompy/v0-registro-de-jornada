@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "394105544855",
+    "project_id": "registro-jornada-f61b4",
+    "storage_bucket": "registro-jornada-f61b4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:394105544855:android:f8ee4edd05bc874f7b09d2",
+        "android_client_info": {
+          "package_name": "com.baadudox.registrojornada"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxnAjq4iTJHQRTSa2wzGLYZq5BQUeI9To"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,14 +1,14 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.miempresa.fichaje"
+    namespace "com.baadudox.registrojornada"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.miempresa.fichaje"
+        applicationId "com.baadudox.registrojornada"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 27
-        versionName "2.7.0"
+        versionCode 28
+        versionName "2.8.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -46,9 +46,15 @@ apply from: 'capacitor.build.gradle'
 
 try {
     def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
+    if (servicesJSON.exists() && servicesJSON.text) {
+        def servicesContent = new groovy.json.JsonSlurper().parse(servicesJSON)
+        def packageName = servicesContent.client[0].client_info.android_client_info.package_name
+        if (packageName == android.defaultConfig.applicationId) {
+            apply plugin: 'com.google.gms.google-services'
+        } else {
+            logger.warn("google-services.json package name ($packageName) doesn't match applicationId (${android.defaultConfig.applicationId}). Google Services plugin not applied.")
+        }
     }
 } catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+    logger.info("google-services.json not found or invalid, google-services plugin not applied. Push Notifications won't work: ${e.message}")
 }

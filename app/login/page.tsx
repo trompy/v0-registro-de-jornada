@@ -118,7 +118,7 @@ export default function LoginPage() {
           </Card>
 
           <div className="text-center">
-            <p className="text-xs text-muted-foreground">Versión {process.env.npm_package_version || "2.7.0"}</p>
+            <p className="text-xs text-muted-foreground">Versión {process.env.npm_package_version || "2.8.0"}</p>
           </div>
         </div>
       </div>

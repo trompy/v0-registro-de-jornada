@@ -5,8 +5,10 @@
   "scripts": {
     "build": "next build",
     "build:android": "BUILD_TARGET=android next build",
+    "build:static": "node scripts/prepare-static-build.js && npm run build && node scripts/restore-server-actions.js",
+    "postbuild": "node scripts/copy-to-out.js",
     "cap:add:android": "cap add android",
-    "cap:build": "npm run build && cap sync android",
+    "cap:build": "npm run build:static && npm run postbuild && cap sync android",
     "cap:init": "cap init",
     "cap:open:android": "cap open android",
     "cap:sync": "cap sync",

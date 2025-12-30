@@ -7,6 +7,9 @@ import { Clock, MapPin, LogIn, LogOutIcon, Loader2, AlertCircle, CheckCircle2 } 
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { Capacitor } from "@capacitor/core"
+import { GeolocationConsentModal } from "@/components/geolocation-consent-modal"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 interface ClockInOutCardProps {
   activeRecord: any
@@ -27,6 +30,10 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [isVerifyingLocation, setIsVerifyingLocation] = useState(false)
   const [todayHoliday, setTodayHoliday] = useState<{ name: string; allowWork: boolean } | null>(null)
+  const [showConsentModal, setShowConsentModal] = useState(false)
+  const [hasConsent, setHasConsent] = useState(false)
+  const [workModality, setWorkModality] = useState<"presencial" | "remoto" | "hibrido">("presencial")
+  const [breakMinutes, setBreakMinutes] = useState(0)
 
   const SCHEDULE_TOLERANCE_MINUTES = 60
 
@@ -46,10 +53,25 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       if (profile) {
         setCompanyId(profile.company_id)
+        await checkGeolocationConsent(profile.company_id)
       }
     }
     fetchCompanyId()
   }, [userId])
+
+  const checkGeolocationConsent = async (companyId: string) => {
+    const supabase = createClient()
+    const { data, error } = await supabase.rpc("check_geolocation_consent", {
+      p_user_id: userId,
+      p_company_id: companyId,
+    })
+
+    if (data && data.length > 0) {
+      setHasConsent(data[0].has_consent)
+    } else {
+      setHasConsent(false)
+    }
+  }
 
   useEffect(() => {
     if (!companyId) return
@@ -383,6 +405,12 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       setLoading(true)
       setLocationError(null)
 
+      if (!hasConsent) {
+        setShowConsentModal(true)
+        setLoading(false)
+        return
+      }
+
       const position = await getCurrentPosition()
       const nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
@@ -442,6 +470,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       const { shiftType, scheduledStart, scheduledEnd } = scheduleCheck
 
+      const currentHourNum = now.getHours()
+      const hoursType = currentHourNum >= 22 || currentHourNum < 6 ? "nocturnas" : "ordinarias"
+
       const { error } = await supabase.from("time_records").insert({
         user_id: userId,
         company_id: profile.company_id,
@@ -452,6 +483,11 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         scheduled_shift_start: scheduledStart,
         scheduled_shift_end: scheduledEnd,
         shift_type: shiftType,
+        work_modality: workModality,
+        hours_type: hoursType,
+        break_minutes: 0,
+        geolocation_consent_given: true,
+        geolocation_consent_version: "v1.0",
       })
 
       if (error) throw error
@@ -501,6 +537,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           clock_out_latitude: position.latitude,
           clock_out_longitude: position.longitude,
           calculated_hours: calculatedHours,
+          break_minutes: breakMinutes,
         })
         .eq("id", activeRecord.id)
 
@@ -509,6 +546,8 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       toast.success("Salida fichada correctamente", {
         description: calculatedHours ? `Tiempo trabajado: ${calculatedHours.toFixed(2)}h` : undefined,
       })
+
+      setBreakMinutes(0)
       onClockChange()
     } catch (error: any) {
       console.error("Error al fichar salida:", error)
@@ -559,140 +598,165 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     return null
   }
 
+  const handleConsentGranted = () => {
+    setHasConsent(true)
+    setShowConsentModal(false)
+    if (companyId) {
+      checkGeolocationConsent(companyId)
+    }
+  }
+
   return (
-    <Card className="shadow-lg">
-      <CardHeader className="bg-gradient-to-r from-blue-600 to-cyan-500 text-white">
-        <CardTitle className="flex items-center gap-2">
-          <Clock className="h-5 w-5" />
-          Fichar Entrada/Salida
-        </CardTitle>
-        <CardDescription className="text-white/90">{formatDate(currentTime)}</CardDescription>
-      </CardHeader>
-      <CardContent className="pt-6 space-y-4">
-        <div className="text-center">
-          <div className="text-5xl font-bold text-blue-600 tabular-nums">{formatTime(currentTime)}</div>
-        </div>
+    <>
+      <GeolocationConsentModal
+        open={showConsentModal}
+        onClose={() => setShowConsentModal(false)}
+        userId={userId}
+        companyId={companyId || ""}
+        onConsentGranted={handleConsentGranted}
+      />
 
-        {!activeRecord && validationStatus && (
-          <div
-            className={`rounded-lg border-2 p-4 ${
-              validationStatus.distance && validationStatus.schedule
-                ? "border-green-200 bg-green-50"
-                : "border-orange-200 bg-orange-50"
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              {validationStatus.distance && validationStatus.schedule ? (
-                <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-green-600 mt-0.5" />
-              ) : (
-                <AlertCircle className="h-5 w-5 flex-shrink-0 text-orange-600 mt-0.5" />
-              )}
-              <div className="flex-1">
-                <div className="font-semibold text-sm">
-                  {validationStatus.distance && validationStatus.schedule
-                    ? "Listo para fichar"
-                    : "No puedes fichar ahora"}
-                </div>
-                <div
-                  className={`mt-1 text-sm ${
-                    validationStatus.distance && validationStatus.schedule ? "text-green-700" : "text-orange-700"
-                  }`}
-                >
-                  {validationStatus.message}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={checkScheduleAndLocation}
-                  disabled={isVerifyingLocation}
-                  className={`mt-3 w-full ${
-                    validationStatus.distance && validationStatus.schedule
-                      ? "border-green-300 text-green-700 hover:bg-green-100 hover:text-green-800"
-                      : "border-orange-300 text-orange-700 hover:bg-orange-100 hover:text-orange-800"
-                  }`}
-                >
-                  {isVerifyingLocation ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Verificando ubicación...
-                    </>
-                  ) : (
-                    <>
-                      <MapPin className="mr-2 h-4 w-4" />
-                      Verificar ubicación ahora
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
+      <Card className="shadow-lg">
+        <CardHeader className="bg-gradient-to-r from-blue-600 to-cyan-500 text-white">
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="h-5 w-5" />
+            Fichar Entrada/Salida
+          </CardTitle>
+          <CardDescription className="text-white/90">{formatDate(currentTime)}</CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-6 pt-6">
+          <div className="text-center">
+            <div className="text-4xl font-bold tracking-tight">{formatTime(currentTime)}</div>
           </div>
-        )}
 
-        {locationError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <div className="flex items-center gap-2">
-              <MapPin className="h-4 w-4" />
-              <span>{locationError}</span>
+          {!activeRecord && (
+            <div className="space-y-2">
+              <Label htmlFor="work-modality">Modalidad de trabajo</Label>
+              <Select value={workModality} onValueChange={(value: any) => setWorkModality(value)}>
+                <SelectTrigger id="work-modality">
+                  <SelectValue placeholder="Selecciona modalidad" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="presencial">Presencial</SelectItem>
+                  <SelectItem value="remoto">Remoto (Teletrabajo)</SelectItem>
+                  <SelectItem value="hibrido">Híbrido</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </div>
-        )}
+          )}
 
-        {activeRecord ? (
-          <div className="space-y-4">
-            <div className="rounded-lg border bg-green-50 p-4">
-              <div className="flex items-center gap-2 text-green-800 font-medium mb-2">
-                <LogIn className="h-4 w-4" />
-                Entrada fichada
-              </div>
-              <div className="text-sm text-green-700">
-                {new Date(activeRecord.clock_in_time).toLocaleTimeString("es-ES", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+          {activeRecord && (
+            <div className="space-y-2">
+              <Label htmlFor="break-minutes">Tiempo de pausa (minutos)</Label>
+              <input
+                id="break-minutes"
+                type="number"
+                min="0"
+                max="120"
+                value={breakMinutes}
+                onChange={(e) => setBreakMinutes(Number.parseInt(e.target.value) || 0)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder="0"
+              />
+              <p className="text-xs text-muted-foreground">
+                Registra el tiempo total de descansos (almuerzo, pausas, etc.)
+              </p>
+            </div>
+          )}
+
+          {isVerifyingLocation && (
+            <div className="flex items-center justify-center gap-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Verificando ubicación y horario...</span>
+            </div>
+          )}
+
+          {validationStatus && (
+            <div
+              className={`rounded-lg border p-3 text-sm ${
+                validationStatus.distance && validationStatus.schedule
+                  ? "border-green-200 bg-green-50 text-green-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {validationStatus.distance && validationStatus.schedule ? (
+                  <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 flex-shrink-0" />
+                )}
+                <span>{validationStatus.message}</span>
               </div>
             </div>
+          )}
 
+          {locationError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4" />
+                <span>{locationError}</span>
+              </div>
+            </div>
+          )}
+
+          {activeRecord ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border bg-green-50 p-4">
+                <div className="flex items-center gap-2 text-green-800 font-medium mb-2">
+                  <LogIn className="h-4 w-4" />
+                  Entrada fichada
+                </div>
+                <div className="text-sm text-green-700">
+                  {new Date(activeRecord.clock_in_time).toLocaleTimeString("es-ES", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </div>
+              </div>
+
+              <Button
+                onClick={handleClockOut}
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-700 hover:to-orange-600"
+                size="lg"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                    Fichando salida...
+                  </>
+                ) : (
+                  <>
+                    <LogOutIcon className="mr-2 h-5 w-5" />
+                    Fichar Salida
+                  </>
+                )}
+              </Button>
+            </div>
+          ) : (
             <Button
-              onClick={handleClockOut}
-              disabled={loading}
-              className="w-full bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-700 hover:to-orange-600"
+              onClick={handleClockIn}
+              disabled={loading || !validationStatus?.schedule || !validationStatus?.distance}
+              className="w-full bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600"
               size="lg"
             >
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  Fichando salida...
+                  Fichando entrada...
                 </>
               ) : (
                 <>
-                  <LogOutIcon className="mr-2 h-5 w-5" />
-                  Fichar Salida
+                  <LogIn className="mr-2 h-5 w-5" />
+                  Fichar Entrada
                 </>
               )}
             </Button>
-          </div>
-        ) : (
-          <Button
-            onClick={handleClockIn}
-            disabled={loading || !validationStatus?.schedule || !validationStatus?.distance}
-            className="w-full bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600"
-            size="lg"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                Fichando entrada...
-              </>
-            ) : (
-              <>
-                <LogIn className="mr-2 h-5 w-5" />
-                Fichar Entrada
-              </>
-            )}
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </CardContent>
+      </Card>
+    </>
   )
 }
 

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { ClockInOutCard } from "@/components/clock-in-out-card"
 import { RecentRecordsCard } from "@/components/recent-records-card"
-import { LogOut, Clock, RefreshCw, AlertCircle, Calendar, Settings } from "lucide-react"
+import { LogOut, Clock, RefreshCw, AlertCircle, Calendar, Settings, Shield } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AutoClockSettings } from "@/components/auto-clock-settings"
 import { SessionManager } from "@/components/session-manager"
@@ -25,6 +25,7 @@ import { WhatsAppReminderMonitor } from "@/components/whatsapp-reminder-monitor"
 import { FCMTokenManager } from "@/components/fcm-token-manager"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
 import { Capacitor } from "@capacitor/core"
+import { PrivacySection } from "@/components/privacy-section"
 
 export default function EmployeePage() {
   const router = useRouter()
@@ -239,27 +240,34 @@ export default function EmployeePage() {
       {/* Main Content */}
       <main className="container mx-auto max-w-2xl px-3 py-6 sm:px-4 sm:py-8">
         <Tabs defaultValue="clock" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
+          <TabsList className="grid w-full grid-cols-4 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
             <TabsTrigger
               value="clock"
               className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
             >
               <Clock className="h-5 w-5" />
-              <span>Fichaje</span>
+              <span className="hidden sm:inline">Fichaje</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacation"
               className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
             >
               <Calendar className="h-5 w-5" />
-              <span>Vacaciones</span>
+              <span className="hidden sm:inline">Vacaciones</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="privacy"
+              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+            >
+              <Shield className="h-5 w-5" />
+              <span className="hidden sm:inline">Privacidad</span>
             </TabsTrigger>
             <TabsTrigger
               value="settings"
               className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
             >
               <Settings className="h-5 w-5" />
-              <span>Ajustes</span>
+              <span className="hidden sm:inline">Ajustes</span>
             </TabsTrigger>
           </TabsList>
 
@@ -277,6 +285,10 @@ export default function EmployeePage() {
 
           <TabsContent value="vacation" className="mt-4 sm:mt-6">
             <VacationRequestsTab userId={user.id} profile={profile} />
+          </TabsContent>
+
+          <TabsContent value="privacy" className="mt-4 sm:mt-6">
+            <PrivacySection userId={user.id} companyId={selectedCompanyId} />
           </TabsContent>
 
           <TabsContent value="settings" className="mt-4 sm:mt-6">

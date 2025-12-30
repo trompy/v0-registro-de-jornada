@@ -7,7 +7,18 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Clock, MapPin, Calendar, Search, Filter, Download, FileSpreadsheet, FileText, Sheet } from "lucide-react"
+import {
+  Clock,
+  MapPin,
+  Calendar,
+  Search,
+  Filter,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Sheet,
+  MapPinOff,
+} from "lucide-react"
 import { exportToExcel, exportToPDF, exportToExcelXML } from "@/lib/export-utils"
 
 interface TimeRecord {
@@ -15,13 +26,19 @@ interface TimeRecord {
   user_id: string
   clock_in_time: string
   clock_in_address: string | null
+  clock_in_latitude: number | null
+  clock_in_longitude: number | null
   clock_out_time: string | null
   clock_out_address: string | null
+  clock_out_latitude: number | null
+  clock_out_longitude: number | null
   calculated_hours: number | null
   total_hours: number | null
   scheduled_shift_start: string | null
   scheduled_shift_end: string | null
   shift_type: string | null
+  work_modality?: string | null
+  geolocation_consent_given?: boolean
   profiles: {
     full_name: string
     email: string
@@ -378,6 +395,19 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                       <div className="flex items-center gap-2">
                         <div className="font-semibold">{record.profiles.full_name}</div>
                         <span className="text-xs text-muted-foreground">{record.profiles.email}</span>
+                        {!record.geolocation_consent_given && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            <MapPinOff className="h-3 w-3" />
+                            Sin GPS
+                          </span>
+                        )}
+                        {record.work_modality && (
+                          <span className="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
+                            {record.work_modality === "presencial" && "🏢 Presencial"}
+                            {record.work_modality === "remoto" && "🏠 Remoto"}
+                            {record.work_modality === "hibrido" && "🔄 Híbrido"}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 text-sm">
                         <Calendar className="h-4 w-4 text-muted-foreground" />
@@ -389,10 +419,15 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                           <div className="font-mono text-sm font-semibold text-green-600">
                             {getShiftTime(record, true)}
                           </div>
-                          {record.clock_in_address && (
+                          {record.clock_in_address && record.geolocation_consent_given !== false ? (
                             <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
                               <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />
                               <span className="line-clamp-2">{record.clock_in_address}</span>
+                            </div>
+                          ) : (
+                            <div className="flex items-start gap-1.5 text-xs text-amber-600">
+                              <MapPinOff className="mt-0.5 h-3 w-3 flex-shrink-0" />
+                              <span>Fichaje sin verificación GPS</span>
                             </div>
                           )}
                         </div>
@@ -401,12 +436,17 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                           <div className="font-mono text-sm font-semibold text-orange-600">
                             {getShiftTime(record, false)}
                           </div>
-                          {record.clock_out_address && (
+                          {record.clock_out_address && record.geolocation_consent_given !== false ? (
                             <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
                               <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />
                               <span className="line-clamp-2">{record.clock_out_address}</span>
                             </div>
-                          )}
+                          ) : record.clock_out_time ? (
+                            <div className="flex items-start gap-1.5 text-xs text-amber-600">
+                              <MapPinOff className="mt-0.5 h-3 w-3 flex-shrink-0" />
+                              <span>Fichaje sin verificación GPS</span>
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     </div>

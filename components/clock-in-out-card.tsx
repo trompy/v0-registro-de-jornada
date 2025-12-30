@@ -10,6 +10,7 @@ import { Capacitor } from "@capacitor/core"
 import { GeolocationConsentModal } from "@/components/geolocation-consent-modal"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { reverseGeocode } from "@/lib/geolocation/reverse-geocode"
 
 interface ClockInOutCardProps {
   activeRecord: any
@@ -31,7 +32,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [isVerifyingLocation, setIsVerifyingLocation] = useState(false)
   const [todayHoliday, setTodayHoliday] = useState<{ name: string; allowWork: boolean } | null>(null)
   const [showConsentModal, setShowConsentModal] = useState(false)
-  const [hasConsent, setHasConsent] = useState(false)
+  const [hasConsent, setHasConsent] = useState<boolean | null>(null) // null = no verificado, true = aceptado, false = rechazado
   const [workModality, setWorkModality] = useState<"presencial" | "remoto" | "hibrido">("presencial")
   const [breakMinutes, setBreakMinutes] = useState(0)
 
@@ -61,15 +62,19 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
   const checkGeolocationConsent = async (companyId: string) => {
     const supabase = createClient()
-    const { data, error } = await supabase.rpc("check_geolocation_consent", {
-      p_user_id: userId,
-      p_company_id: companyId,
-    })
+    const { data, error } = await supabase
+      .from("geolocation_consents")
+      .select("consent_given, valid")
+      .eq("user_id", userId)
+      .eq("company_id", companyId)
+      .eq("valid", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
 
     if (data && data.length > 0) {
-      setHasConsent(data[0].has_consent)
+      setHasConsent(data[0].consent_given)
     } else {
-      setHasConsent(false)
+      setHasConsent(null)
     }
   }
 
@@ -128,7 +133,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       const distance = calculateDistance(userLat, userLon, center.latitude, center.longitude)
 
-      if (distance <= center.max_distance_meters && distance < minDistance) {
+      if (distance <= center.radius && distance < minDistance) {
         minDistance = distance
         nearestCenter = { ...center, distance }
       }
@@ -249,7 +254,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         }
       }
 
-      const isWithinDistance = nearestCenter.distance <= nearestCenter.max_distance_meters
+      const isWithinDistance = nearestCenter.distance <= nearestCenter.radius
 
       const now = new Date()
       const currentHour = now.getHours().toString().padStart(2, "0")
@@ -273,7 +278,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         setValidationStatus({
           distance: false,
           schedule: isWithinSchedule,
-          message: `Estás a ${Math.round(nearestCenter.distance)}m de ${nearestCenter.name}. Debes estar dentro de ${nearestCenter.max_distance_meters}m`,
+          message: `Estás a ${Math.round(nearestCenter.distance)}m de ${nearestCenter.name}. Debes estar dentro del radio permitido (${nearestCenter.radius}m)`,
         })
       } else if (!isWithinSchedule) {
         const scheduleMsg =
@@ -316,7 +321,12 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     return R * c
   }
 
-  const getCurrentPosition = async (): Promise<{ latitude: number; longitude: number }> => {
+  const getCurrentPosition = async (): Promise<{ latitude: number; longitude: number } | null> => {
+    if (hasConsent === false) {
+      console.log("[v0] Usuario rechazó geolocalización, fichando sin coordenadas")
+      return null
+    }
+
     try {
       if (Capacitor.isNativePlatform()) {
         const { Geolocation } = await import("@capacitor/geolocation")
@@ -330,7 +340,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           longitude: position.coords.longitude,
         }
       }
-    } catch (capacitorError) {}
+    } catch (capacitorError) {
+      console.error("[v0] Error Capacitor geolocation:", capacitorError)
+    }
 
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
@@ -345,7 +357,10 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
             longitude: position.coords.longitude,
           })
         },
-        (error) => reject(error),
+        (error) => {
+          console.error("[v0] Error navigator.geolocation:", error)
+          reject(error)
+        },
         {
           enableHighAccuracy: true,
           timeout: 10000,
@@ -403,40 +418,66 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const handleClockIn = async () => {
     try {
       setLoading(true)
-      setLocationError(null)
 
-      if (!hasConsent) {
+      if (hasConsent === null) {
         setShowConsentModal(true)
         setLoading(false)
         return
       }
 
-      const position = await getCurrentPosition()
-      const nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
+      const position = hasConsent ? await getCurrentPosition() : null
 
-      if (!nearestCenter) {
-        toast.error("No hay centros de trabajo cercanos")
-        setLoading(false)
-        return
-      }
+      let nearestCenter = null
+      let locationData = {}
 
-      const supabase = createClient()
+      if (position && hasConsent) {
+        // Usuario aceptó geolocalización
+        nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
-      const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", userId).single()
+        if (!nearestCenter) {
+          toast.error("No hay centros de trabajo cercanos")
+          setLoading(false)
+          return
+        }
 
-      if (!profile) {
-        toast.error("No se pudo obtener tu perfil")
-        setLoading(false)
-        return
-      }
+        const distance = calculateDistance(
+          position.latitude,
+          position.longitude,
+          nearestCenter.latitude,
+          nearestCenter.longitude,
+        )
 
-      const holidayInfo = await checkIfHolidayToday(profile.company_id)
-      if (holidayInfo && !holidayInfo.allowWork) {
-        toast.error("No puedes fichar en día festivo", {
-          description: `Hoy es festivo: ${holidayInfo.name}. Contacta con tu administrador si necesitas trabajar.`,
-        })
-        setLoading(false)
-        return
+        if (distance > nearestCenter.radius) {
+          toast.error(
+            `Estás a ${distance.toFixed(0)}m del centro. Debes estar dentro del radio permitido (${nearestCenter.radius}m).`,
+          )
+          setLoading(false)
+          return
+        }
+
+        locationData = {
+          clock_in_latitude: position.latitude,
+          clock_in_longitude: position.longitude,
+          clock_in_address: await reverseGeocode(position.latitude, position.longitude),
+          work_center_id: nearestCenter.id,
+        }
+      } else {
+        // Usuario rechazó geolocalización - usar centro predeterminado
+        const { data: defaultCenter } = await createClient()
+          .from("work_centers")
+          .select("id")
+          .eq("company_id", companyId)
+          .limit(1)
+          .single()
+
+        if (defaultCenter) {
+          locationData = {
+            work_center_id: defaultCenter.id,
+            clock_in_latitude: null,
+            clock_in_longitude: null,
+            clock_in_address: "Fichaje sin verificación GPS",
+          }
+        }
       }
 
       const now = new Date()
@@ -444,15 +485,15 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const currentMinute = now.getMinutes().toString().padStart(2, "0")
       const currentTimeStr = `${currentHour}:${currentMinute}`
 
-      const scheduleCheck = isTimeWithinSchedule(currentTimeStr, nearestCenter)
+      const scheduleCheck = isTimeWithinSchedule(currentTimeStr, workCenter)
 
       if (!scheduleCheck.allowed) {
         const scheduleMsg =
-          nearestCenter.shift_type === "single"
-            ? `${nearestCenter.morning_start} - ${nearestCenter.morning_end}`
-            : `${nearestCenter.morning_start}-${nearestCenter.morning_end} y ${nearestCenter.afternoon_start}-${nearestCenter.afternoon_end}`
+          workCenter.shift_type === "single"
+            ? `${workCenter.morning_start} - ${workCenter.morning_end}`
+            : `${workCenter.morning_start}-${workCenter.morning_end} y ${workCenter.afternoon_start}-${workCenter.afternoon_end}`
         toast.error("No puedes fichar fuera del horario laboral", {
-          description: `Hora actual: ${currentTimeStr}. Horario de ${nearestCenter.name}: ${scheduleMsg}`,
+          description: `Hora actual: ${currentTimeStr}. Horario de ${workCenter.name}: ${scheduleMsg}`,
         })
         setLoading(false)
         return
@@ -460,9 +501,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
       const currentDay = dayNames[now.getDay()]
-      if (nearestCenter.working_days && !nearestCenter.working_days.includes(currentDay)) {
+      if (workCenter.working_days && !workCenter.working_days.includes(currentDay)) {
         toast.error("Hoy no es un día laborable", {
-          description: `Días permitidos en ${nearestCenter.name}: ${nearestCenter.working_days.join(", ")}`,
+          description: `Días permitidos en ${workCenter.name}: ${workCenter.working_days.join(", ")}`,
         })
         setLoading(false)
         return
@@ -473,28 +514,27 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const currentHourNum = now.getHours()
       const hoursType = currentHourNum >= 22 || currentHourNum < 6 ? "nocturnas" : "ordinarias"
 
-      const { error } = await supabase.from("time_records").insert({
-        user_id: userId,
-        company_id: profile.company_id,
-        work_center_id: nearestCenter.id,
-        clock_in_time: new Date().toISOString(),
-        clock_in_latitude: position.latitude,
-        clock_in_longitude: position.longitude,
-        scheduled_shift_start: scheduledStart,
-        scheduled_shift_end: scheduledEnd,
-        shift_type: shiftType,
-        work_modality: workModality,
-        hours_type: hoursType,
-        break_minutes: 0,
-        geolocation_consent_given: true,
-        geolocation_consent_version: "v1.0",
-      })
+      const { error } = await createClient()
+        .from("time_records")
+        .insert({
+          user_id: userId,
+          company_id: companyId,
+          clock_in_time: now.toISOString(),
+          ...locationData,
+          status: "clocked_in",
+          shift_type: shiftType,
+          work_modality: workModality,
+          hours_type: hoursType,
+          break_minutes: 0,
+          geolocation_consent_given: hasConsent === true,
+          geolocation_consent_version: hasConsent ? "v1.0" : "declined",
+        })
 
       if (error) throw error
 
-      const holidayMsg = holidayInfo?.allowWork ? ` (festivo: ${holidayInfo.name})` : ""
+      const holidayMsg = todayHoliday?.allowWork ? ` (festivo: ${todayHoliday.name})` : ""
       toast.success("Entrada fichada correctamente", {
-        description: `Fichado en ${nearestCenter.name}${holidayMsg}`,
+        description: `Fichado en ${workCenter.name}${holidayMsg}`,
       })
       onClockChange()
     } catch (error: any) {
@@ -534,8 +574,8 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         .from("time_records")
         .update({
           clock_out_time: clockOutTime,
-          clock_out_latitude: position.latitude,
-          clock_out_longitude: position.longitude,
+          clock_out_latitude: position ? position.latitude : null,
+          clock_out_longitude: position ? position.longitude : null,
           calculated_hours: calculatedHours,
           break_minutes: breakMinutes,
         })
@@ -606,15 +646,24 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     }
   }
 
+  const handleConsentDenied = () => {
+    setHasConsent(false)
+    setShowConsentModal(false)
+    toast.info("Puedes fichar sin verificación de ubicación", {
+      description: "Tus registros indicarán 'Sin GPS'",
+    })
+  }
+
   return (
     <>
-      <GeolocationConsentModal
-        open={showConsentModal}
-        onClose={() => setShowConsentModal(false)}
-        userId={userId}
-        companyId={companyId || ""}
-        onConsentGranted={handleConsentGranted}
-      />
+      {showConsentModal && (
+        <GeolocationConsentModal
+          userId={userId}
+          companyId={companyId || ""}
+          onConsentGranted={handleConsentGranted}
+          onConsentDenied={handleConsentDenied}
+        />
+      )}
 
       <Card className="shadow-lg">
         <CardHeader className="bg-gradient-to-r from-blue-600 to-cyan-500 text-white">

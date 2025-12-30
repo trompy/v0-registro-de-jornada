@@ -70,18 +70,41 @@ export function GeolocationConsentModal({
   }
 
   const handleDeny = async () => {
-    const supabase = createClient()
+    setLoading(true)
+    try {
+      const supabase = createClient()
 
-    await supabase.from("geolocation_consent_audit").insert({
-      user_id: userId,
-      action: "revoked",
-      notes: "Usuario rechazó consentimiento de geolocalización",
-    })
+      // Registrar el rechazo en consentimientos
+      const { error: consentError } = await supabase.from("geolocation_consents").insert({
+        user_id: userId,
+        company_id: companyId,
+        consent_given: false,
+        consent_date: new Date().toISOString(),
+        consent_method: "app_interface",
+        valid: true,
+        consent_text: "Usuario rechazó el consentimiento de geolocalización",
+      })
 
-    toast.info("Has rechazado el uso de geolocalización", {
-      description: "No podrás fichar hasta que aceptes el consentimiento. Contacta con tu administrador.",
-    })
-    onConsentDenied()
+      if (consentError) throw consentError
+
+      // Auditar el rechazo
+      await supabase.from("geolocation_consent_audit").insert({
+        user_id: userId,
+        action: "revoked",
+        notes: "Usuario rechazó consentimiento de geolocalización desde la app",
+      })
+
+      toast.info("Has rechazado el uso de geolocalización", {
+        description: "Podrás fichar, pero sin verificación de ubicación.",
+      })
+
+      onConsentDenied()
+    } catch (error) {
+      console.error("Error registrando rechazo:", error)
+      toast.error("Error al registrar tu decisión")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -174,7 +197,8 @@ export function GeolocationConsentModal({
                 <strong>Limitación:</strong> Puedes solicitar restricción del tratamiento
               </li>
               <li>
-                <strong>Revocación:</strong> Puedes retirar el consentimiento (pero no podrás fichar)
+                <strong>Revocación:</strong> Puedes retirar el consentimiento (pero no podrás usar el sistema de fichaje
+                digital)
               </li>
             </ul>
           </div>
@@ -185,8 +209,9 @@ export function GeolocationConsentModal({
               <div className="text-sm text-orange-900">
                 <p className="font-semibold mb-2">Importante</p>
                 <p>
-                  Si <strong>rechazas</strong> el consentimiento, no podrás utilizar el sistema de fichaje digital.
-                  Deberás contactar con tu administrador para establecer un método alternativo de registro de jornada.
+                  Si <strong>rechazas</strong> el consentimiento, podrás seguir fichando pero{" "}
+                  <strong>sin verificación de ubicación GPS</strong>. Tu empresa podrá solicitar métodos alternativos de
+                  validación de asistencia.
                 </p>
               </div>
             </div>

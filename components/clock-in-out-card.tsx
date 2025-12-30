@@ -74,7 +74,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     if (data && data.length > 0) {
       setHasConsent(data[0].consent_given)
     } else {
-      setHasConsent(null)
+      setHasConsent(false)
     }
   }
 
@@ -416,6 +416,11 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const handleClockIn = async () => {
+    if (!userId || !companyId) {
+      toast.error("Datos de usuario no disponibles")
+      return
+    }
+
     try {
       setLoading(true)
 
@@ -431,7 +436,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       let locationData = {}
 
       if (position && hasConsent) {
-        // Usuario aceptó geolocalización
         nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
         if (!nearestCenter) {
@@ -462,22 +466,24 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           work_center_id: nearestCenter.id,
         }
       } else {
-        // Usuario rechazó geolocalización - usar centro predeterminado
-        const { data: defaultCenter } = await createClient()
-          .from("work_centers")
-          .select("id")
-          .eq("company_id", companyId)
-          .limit(1)
-          .single()
+        const supabase = createClient()
+        const { data: centers } = await supabase.from("work_centers").select("*").eq("company_id", companyId)
 
-        if (defaultCenter) {
-          locationData = {
-            work_center_id: defaultCenter.id,
-            clock_in_latitude: null,
-            clock_in_longitude: null,
-            clock_in_address: "Fichaje sin verificación GPS",
-          }
+        if (!centers || centers.length === 0) {
+          toast.error("No hay centros de trabajo configurados. Contacta al administrador.")
+          setLoading(false)
+          return
         }
+
+        nearestCenter = centers[0]
+        locationData = {
+          clock_in_latitude: null,
+          clock_in_longitude: null,
+          clock_in_address: "Sin GPS - Consentimiento no otorgado",
+          work_center_id: nearestCenter.id,
+        }
+
+        console.log("[v0] Fichando sin GPS en centro:", nearestCenter.name)
       }
 
       const now = new Date()
@@ -525,9 +531,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           shift_type: shiftType,
           work_modality: workModality,
           hours_type: hoursType,
-          break_minutes: 0,
-          geolocation_consent_given: hasConsent === true,
-          geolocation_consent_version: hasConsent ? "v1.0" : "declined",
+          break_minutes: breakMinutes,
+          geolocation_consent_given: hasConsent || false,
+          geolocation_consent_version: "v1.0",
         })
 
       if (error) throw error
@@ -644,6 +650,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     if (companyId) {
       checkGeolocationConsent(companyId)
     }
+    toast.success("Consentimiento otorgado. Ahora puedes fichar con verificación de ubicación.")
   }
 
   const handleConsentDenied = () => {

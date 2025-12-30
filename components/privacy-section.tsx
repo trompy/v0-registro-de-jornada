@@ -15,6 +15,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { GeolocationConsentModal } from "@/components/geolocation-consent-modal"
+import { handleDownloadMyData } from "@/lib/data/download"
 
 interface PrivacySectionProps {
   userId: string
@@ -25,6 +27,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
   const [consentInfo, setConsentInfo] = useState<any>(null)
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  const [showConsentModal, setShowConsentModal] = useState(false)
 
   useEffect(() => {
     fetchConsentInfo()
@@ -57,7 +60,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
   }
 
   const handleRevokeConsent = async () => {
-    if (!confirm("¿Estás seguro? Si revocas el consentimiento, no podrás fichar hasta que lo vuelvas a otorgar.")) {
+    if (!confirm("¿Estás seguro de revocar el consentimiento? Podrás fichar pero sin verificación de ubicación.")) {
       return
     }
 
@@ -76,11 +79,11 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
         .eq("valid", true)
 
       toast.success("Consentimiento revocado correctamente", {
-        description: "No podrás fichar hasta que vuelvas a otorgar el consentimiento",
+        description: "Podrás fichar pero sin verificación de ubicación",
       })
 
-      fetchConsentInfo()
-      fetchAuditLogs()
+      await fetchConsentInfo()
+      await fetchAuditLogs()
     } catch (error) {
       console.error("Error revocando consentimiento:", error)
       toast.error("Error al revocar el consentimiento")
@@ -89,48 +92,33 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
     }
   }
 
-  const handleDownloadMyData = async () => {
+  const handleGrantConsent = () => {
+    setShowConsentModal(true)
+  }
+
+  const handleConsentModalClose = async () => {
+    setShowConsentModal(false)
+    await fetchConsentInfo()
+    await fetchAuditLogs()
+  }
+
+  const handleDownload = async () => {
     setLoading(true)
-    try {
-      const supabase = createClient()
-
-      const { data: timeRecords } = await supabase
-        .from("time_records")
-        .select("*")
-        .eq("user_id", userId)
-        .order("clock_in_time", { ascending: false })
-
-      const { data: consents } = await supabase.from("geolocation_consents").select("*").eq("user_id", userId)
-
-      const { data: audits } = await supabase.from("geolocation_consent_audit").select("*").eq("user_id", userId)
-
-      const myData = {
-        exported_at: new Date().toISOString(),
-        user_id: userId,
-        time_records: timeRecords,
-        geolocation_consents: consents,
-        consent_audit: audits,
-      }
-
-      const blob = new Blob([JSON.stringify(myData, null, 2)], { type: "application/json" })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `mis-datos-${new Date().toISOString().split("T")[0]}.json`
-      a.click()
-      URL.revokeObjectURL(url)
-
-      toast.success("Datos descargados correctamente")
-    } catch (error) {
-      console.error("Error descargando datos:", error)
-      toast.error("Error al descargar tus datos")
-    } finally {
-      setLoading(false)
-    }
+    await handleDownloadMyData(userId)
+    setLoading(false)
   }
 
   return (
     <div className="space-y-6">
+      {showConsentModal && (
+        <GeolocationConsentModal
+          userId={userId}
+          companyId={companyId}
+          onConsentGranted={handleConsentModalClose}
+          onConsentDenied={handleConsentModalClose}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -172,11 +160,15 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
             <div className="rounded-lg border border-orange-200 bg-orange-50 p-4">
               <div className="flex items-start gap-3">
                 <AlertCircle className="h-5 w-5 text-orange-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-semibold text-sm text-orange-900">Sin Consentimiento</div>
+                <div className="flex-1">
+                  <div className="font-semibold text-sm text-orange-900">Sin Consentimiento de Geolocalización</div>
                   <div className="mt-1 text-sm text-orange-700">
-                    No has otorgado consentimiento para el uso de geolocalización. No podrás fichar.
+                    No has otorgado consentimiento para geolocalización. Podrás fichar pero sin verificación de
+                    ubicación (sin GPS).
                   </div>
+                  <Button variant="default" size="sm" onClick={handleGrantConsent} className="mt-3" disabled={loading}>
+                    Otorgar Consentimiento
+                  </Button>
                 </div>
               </div>
             </div>
@@ -193,7 +185,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
           <Button
             variant="outline"
             className="w-full justify-start bg-transparent"
-            onClick={handleDownloadMyData}
+            onClick={handleDownload}
             disabled={loading}
           >
             <Download className="mr-2 h-4 w-4" />

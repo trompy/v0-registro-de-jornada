@@ -61,6 +61,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }, [userId])
 
   const checkGeolocationConsent = async (companyId: string) => {
+    console.log("[v0] Verificando consentimiento de geolocalización...")
     const supabase = createClient()
     const { data, error } = await supabase
       .from("geolocation_consents")
@@ -71,10 +72,14 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       .order("created_at", { ascending: false })
       .limit(1)
 
+    console.log("[v0] Resultado de verificación de consentimiento:", { data, error })
+
     if (data && data.length > 0) {
       setHasConsent(data[0].consent_given)
+      console.log("[v0] Consentimiento encontrado:", data[0].consent_given)
     } else {
       setHasConsent(false)
+      console.log("[v0] No se encontró consentimiento, estableciendo hasConsent=false")
     }
   }
 
@@ -421,10 +426,13 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       return
     }
 
-    try {
-      setLoading(true)
+    console.log("[v0] Iniciando fichaje de entrada, hasConsent=", hasConsent)
+    setLoading(true)
 
+    try {
+      // Solo mostrar modal si es null (nunca verificado)
       if (hasConsent === null) {
+        console.log("[v0] hasConsent es null, mostrando modal de consentimiento")
         setShowConsentModal(true)
         setLoading(false)
         return
@@ -645,6 +653,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const handleConsentGranted = () => {
+    console.log("[v0] Consentimiento otorgado")
     setHasConsent(true)
     setShowConsentModal(false)
     if (companyId) {
@@ -654,6 +663,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const handleConsentDenied = () => {
+    console.log("[v0] Consentimiento denegado")
     setHasConsent(false)
     setShowConsentModal(false)
     toast.info("Puedes fichar sin verificación de ubicación", {

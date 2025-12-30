@@ -66,9 +66,10 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
 
     setLoading(true)
     try {
+      console.log("[v0] Revocando consentimiento para user:", userId, "company:", companyId)
       const supabase = createClient()
 
-      await supabase
+      const { error } = await supabase
         .from("geolocation_consents")
         .update({
           valid: false,
@@ -78,14 +79,23 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
         .eq("company_id", companyId)
         .eq("valid", true)
 
+      if (error) {
+        console.error("[v0] Error al revocar:", error)
+        throw error
+      }
+
+      console.log("[v0] Consentimiento revocado exitosamente")
+
       toast.success("Consentimiento revocado correctamente", {
         description: "Podrás fichar pero sin verificación de ubicación",
       })
 
       await fetchConsentInfo()
       await fetchAuditLogs()
+
+      console.log("[v0] Datos refrescados después de revocación")
     } catch (error) {
-      console.error("Error revocando consentimiento:", error)
+      console.error("[v0] Error revocando consentimiento:", error)
       toast.error("Error al revocar el consentimiento")
     } finally {
       setLoading(false)
@@ -93,10 +103,12 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
   }
 
   const handleGrantConsent = () => {
+    console.log("[v0] Mostrando modal para otorgar consentimiento")
     setShowConsentModal(true)
   }
 
   const handleConsentModalClose = async () => {
+    console.log("[v0] Cerrando modal y refrescando datos")
     setShowConsentModal(false)
     await fetchConsentInfo()
     await fetchAuditLogs()

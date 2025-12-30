@@ -1,9 +1,15 @@
 import type { CapacitorConfig } from "@capacitor/cli"
 
 const config: CapacitorConfig = {
-  appId: "com.miempresa.fichaje",
+  appId: "com.baadudox.registrojornada",
   appName: "Registro de Jornada",
   webDir: "out",
+  server: {
+    androidScheme: "https",
+    hostname: "app",
+    iosScheme: "capacitor",
+    allowNavigation: ["https://unpkg.com", "https://*.tile.openstreetmap.org", "https://nominatim.openstreetmap.org"],
+  },
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,

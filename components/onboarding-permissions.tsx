@@ -71,10 +71,16 @@ export function OnboardingPermissions() {
         setIsVisible(false)
       }, 2000)
     } else {
-      // Mostrar mensaje de error
-      alert(
-        "Algunos permisos no fueron concedidos. La aplicación puede no funcionar correctamente. Puedes activarlos más tarde desde la configuración de tu dispositivo.",
-      )
+      // Mostrar mensaje de error específico
+      if (!result.notifications) {
+        alert(
+          "Las notificaciones están bloqueadas. Por favor, habilítalas en la configuración de tu navegador (icono del candado en la barra de direcciones) para recibir recordatorios.",
+        )
+      } else {
+        alert(
+          "Algunos permisos no fueron concedidos. La aplicación puede no funcionar correctamente. Puedes activarlos más tarde desde la configuración de tu dispositivo.",
+        )
+      }
     }
   }
 

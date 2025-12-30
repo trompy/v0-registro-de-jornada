@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Clock, Users, MapPin, CheckCircle, Play, Square, Download, CalendarIcon } from "lucide-react"
+import { Clock, Users, MapPin, CheckCircle, Play, Square, Download, CalendarIcon } from 'lucide-react'
 import { getCurrentUserCompany, getActiveEmployees } from "@/lib/employee-actions"
 
 interface TimeRecord {
@@ -38,6 +38,7 @@ export function ScheduleManagement() {
   const [activeView, setActiveView] = useState<"today" | "history">("today")
   const [selectedEmployee, setSelectedEmployee] = useState("all")
   const [selectedWorkCenter, setSelectedWorkCenter] = useState("all")
+  const [employeeWorkCenters, setEmployeeWorkCenters] = useState<Record<string, string>>({})
 
   const fetchData = async () => {
     const supabase = createClient()
@@ -119,6 +120,11 @@ export function ScheduleManagement() {
     const supabase = createClient()
 
     try {
+      if (!workCenterId) {
+        alert("Debes seleccionar un centro de trabajo")
+        return
+      }
+
       const companyId = await getCurrentUserCompany()
       const now = new Date().toISOString()
 
@@ -471,40 +477,60 @@ export function ScheduleManagement() {
           <CardDescription>Registra entradas manualmente para los empleados</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {employees.map((employee) => (
-              <div key={employee.id} className="flex items-center justify-between p-3 border rounded-lg">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
-                    <Users className="h-4 w-4 text-gray-600" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-sm">{employee.full_name}</p>
-                    <p className="text-xs text-gray-500">{employee.email}</p>
-                  </div>
-                </div>
+          {workCenters.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
+              <p>No hay centros de trabajo disponibles</p>
+              <p className="text-sm mt-2">Crea un centro de trabajo primero</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {employees.map((employee) => {
+                const selectedCenter = employeeWorkCenters[employee.id] || workCenters[0]?.id
 
-                <div className="flex gap-2">
-                  <Select defaultValue={workCenters[0]?.id}>
-                    <SelectTrigger className="w-32">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {workCenters.map((center) => (
-                        <SelectItem key={center.id} value={center.id}>
-                          {center.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                return (
+                  <div key={employee.id} className="flex items-center justify-between p-3 border rounded-lg">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
+                        <Users className="h-4 w-4 text-gray-600" />
+                      </div>
+                      <div>
+                        <p className="font-medium text-sm">{employee.full_name}</p>
+                        <p className="text-xs text-gray-500">{employee.email}</p>
+                      </div>
+                    </div>
 
-                  <Button size="sm" onClick={() => handleCheckIn(employee.id, workCenters[0]?.id)}>
-                    <Play className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+                    <div className="flex gap-2">
+                      <Select
+                        value={selectedCenter}
+                        onValueChange={(value) => {
+                          setEmployeeWorkCenters((prev) => ({
+                            ...prev,
+                            [employee.id]: value,
+                          }))
+                        }}
+                      >
+                        <SelectTrigger className="w-32">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {workCenters.map((center) => (
+                            <SelectItem key={center.id} value={center.id}>
+                              {center.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+
+                      <Button size="sm" onClick={() => handleCheckIn(employee.id, selectedCenter)}>
+                        <Play className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -1,10 +1,10 @@
 import type React from "react"
 import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "sonner"
 import "./globals.css"
 import { ConditionalCompanyProvider } from "@/components/conditional-company-provider"
+import ClientAnalytics from "@/components/client-analytics"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
@@ -26,6 +26,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const isNative = false // Will be determined on client side
+
   return (
     <html lang="es">
       <head>
@@ -33,7 +35,7 @@ export default function RootLayout({
       </head>
       <body className={`font-sans antialiased`}>
         <ConditionalCompanyProvider>{children}</ConditionalCompanyProvider>
-        <Analytics />
+        <ClientAnalytics />
         <Toaster richColors closeButton position="top-center" />
       </body>
     </html>

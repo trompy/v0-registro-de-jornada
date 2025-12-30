@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { Search, Navigation } from "lucide-react"
+import { Capacitor } from "@capacitor/core"
 
 interface LocationMapProps {
   onLocationSelect: (lat: number, lng: number, address: string) => void
@@ -18,7 +19,7 @@ declare global {
   }
 }
 
-export function LocationMap({ onLocationSelect, initialLat, initialLng }: LocationMapProps) {
+const LocationMap = ({ onLocationSelect, initialLat, initialLng }: LocationMapProps) => {
   const mapRef = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<any>(null)
   const [marker, setMarker] = useState<any>(null)
@@ -27,14 +28,21 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
   const [mapLoaded, setMapLoaded] = useState(false)
 
   useEffect(() => {
+    console.log("[v0] LocationMap: Iniciando carga del mapa")
+    console.log("[v0] LocationMap: Platform:", Capacitor.getPlatform())
+    console.log("[v0] LocationMap: isNative:", Capacitor.isNativePlatform())
+
     // Cargar Leaflet CSS y JS dinámicamente
     const loadLeaflet = () => {
       // Verificar si ya está cargado
       if (window.L) {
+        console.log("[v0] LocationMap: Leaflet ya está cargado")
         setMapLoaded(true)
         initializeMap()
         return
       }
+
+      console.log("[v0] LocationMap: Cargando Leaflet desde CDN...")
 
       // Cargar CSS
       const link = document.createElement("link")
@@ -50,11 +58,12 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       script.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       script.crossOrigin = ""
       script.onload = () => {
+        console.log("[v0] LocationMap: Leaflet cargado exitosamente")
         setMapLoaded(true)
         initializeMap()
       }
-      script.onerror = () => {
-        console.error("Failed to load Leaflet")
+      script.onerror = (error) => {
+        console.error("[v0] LocationMap: Error al cargar Leaflet", error)
         setIsLoading(false)
       }
       document.head.appendChild(script)
@@ -62,38 +71,35 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
 
     const initializeMap = () => {
       if (!mapRef.current || !window.L) {
-        console.log("Map container or Leaflet not ready")
+        console.log("[v0] LocationMap: Map container o Leaflet no están listos")
         return
       }
 
       try {
-        console.log("Initializing map...")
-        const center = initialLat && initialLng 
-          ? [initialLat, initialLng] 
-          : [40.4168, -3.7038] // Madrid por defecto
+        console.log("[v0] LocationMap: Inicializando mapa...")
+        const center = initialLat && initialLng ? [initialLat, initialLng] : [40.4168, -3.7038] // Madrid por defecto
 
         const newMap = window.L.map(mapRef.current).setView(center, 13)
 
-        // Agregar capa de tiles de OpenStreetMap
         window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-          maxZoom: 19
+          maxZoom: 19,
         }).addTo(newMap)
 
         // Crear marcador
         const newMarker = window.L.marker(center, {
-          draggable: true
+          draggable: true,
         }).addTo(newMap)
 
         // Evento cuando se mueve el marcador
-        newMarker.on("dragend", function (e: any) {
+        newMarker.on("dragend", (e: any) => {
           const marker = e.target
           const position = marker.getLatLng()
           getAddressFromCoordinates(position.lat, position.lng)
         })
 
         // Click en el mapa para mover el marcador
-        newMap.on("click", function (e: any) {
+        newMap.on("click", (e: any) => {
           newMarker.setLatLng(e.latlng)
           getAddressFromCoordinates(e.latlng.lat, e.latlng.lng)
         })
@@ -101,10 +107,9 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
         setMap(newMap)
         setMarker(newMarker)
         setIsLoading(false)
-        console.log("Map initialized successfully")
-
+        console.log("[v0] LocationMap: Mapa inicializado exitosamente")
       } catch (error) {
-        console.error("Error initializing map:", error)
+        console.error("[v0] LocationMap: Error al inicializar mapa:", error)
         setIsLoading(false)
       }
     }
@@ -113,6 +118,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
 
     return () => {
       if (map) {
+        console.log("[v0] LocationMap: Limpiando mapa")
         map.remove()
       }
     }
@@ -121,17 +127,17 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
   const getAddressFromCoordinates = async (lat: number, lng: number) => {
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
       )
       const data = await response.json()
-      
+
       if (data.display_name) {
         onLocationSelect(lat, lng, data.display_name)
       } else {
         onLocationSelect(lat, lng, `Ubicación: ${lat.toFixed(6)}, ${lng.toFixed(6)}`)
       }
     } catch (error) {
-      console.error("Error getting address:", error)
+      console.error("[v0] LocationMap: Error al obtener dirección:", error)
       onLocationSelect(lat, lng, `Ubicación: ${lat.toFixed(6)}, ${lng.toFixed(6)}`)
     }
   }
@@ -141,14 +147,14 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
 
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`,
       )
       const data = await response.json()
-      
+
       if (data && data[0]) {
-        const lat = parseFloat(data[0].lat)
-        const lng = parseFloat(data[0].lon)
-        
+        const lat = Number.parseFloat(data[0].lat)
+        const lng = Number.parseFloat(data[0].lon)
+
         if (map && marker) {
           map.setView([lat, lng], 16)
           marker.setLatLng([lat, lng])
@@ -158,7 +164,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
         alert("No se pudo encontrar la ubicación. Intenta con una dirección más específica.")
       }
     } catch (error) {
-      console.error("Error searching location:", error)
+      console.error("[v0] LocationMap: Error al buscar ubicación:", error)
       alert("Error al buscar la ubicación")
     }
   }
@@ -175,7 +181,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       (position) => {
         const lat = position.coords.latitude
         const lng = position.coords.longitude
-        
+
         if (map && marker) {
           map.setView([lat, lng], 16)
           marker.setLatLng([lat, lng])
@@ -184,9 +190,9 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
         setIsLoading(false)
       },
       (error) => {
-        console.error("Error getting current location:", error)
+        console.error("[v0] LocationMap: Error al obtener ubicación:", error)
         let errorMessage = "Error al obtener la ubicación"
-        
+
         switch (error.code) {
           case error.PERMISSION_DENIED:
             errorMessage = "Permiso de ubicación denegado. Por favor, permite el acceso a la ubicación en tu navegador."
@@ -198,15 +204,15 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
             errorMessage = "Tiempo de espera agotado al obtener la ubicación."
             break
         }
-        
+
         alert(errorMessage)
         setIsLoading(false)
       },
       {
         enableHighAccuracy: true,
         timeout: 10000,
-        maximumAge: 60000
-      }
+        maximumAge: 60000,
+      },
     )
   }
 
@@ -246,22 +252,24 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       {/* Mapa */}
       <Card>
         <CardContent className="p-0">
-          <div 
+          <div
             ref={mapRef}
-            style={{ 
-              height: "300px", 
+            style={{
+              height: "300px",
               width: "100%",
               borderRadius: "7px",
               WebkitUserSelect: "none",
-              userSelect: "none"
+              userSelect: "none",
             }}
           />
         </CardContent>
       </Card>
-      
+
       <p className="text-xs text-gray-500 text-center">
         💡 Haz click en el mapa o arrastra el marcador para seleccionar la ubicación exacta
       </p>
     </div>
   )
 }
+
+export { LocationMap }

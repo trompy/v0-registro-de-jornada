@@ -10,16 +10,16 @@ Las aplicaciones web no pueden ejecutar JavaScript de forma confiable en segundo
 
 ### 1. Instalar el plugin de Background Geolocation
 
-\`\`\`bash
+```bash
 npm install @capacitor-community/background-geolocation
 npx cap sync
-\`\`\`
+```
 
 ### 2. Configurar permisos en Android
 
 El archivo `AndroidManifest.xml` ya está configurado con los permisos necesarios:
 
-\`\`\`xml
+```xml
  Permisos de ubicación 
 <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -29,13 +29,13 @@ El archivo `AndroidManifest.xml` ya está configurado con los permisos necesario
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 <uses-permission android:name="android.permission.WAKE_LOCK" />
-\`\`\`
+```
 
 ### 3. Sincronizar con Android Studio
 
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 
 ### 4. Compilar en Android Studio
 
@@ -77,17 +77,17 @@ La aplicación detecta automáticamente si el plugin nativo está disponible:
 Cuando actives el fichaje automático, verás uno de estos mensajes:
 
 **Con plugin nativo:**
-\`\`\`
+```
 [v0] Intentando iniciar rastreo nativo en segundo plano...
 [v0] ✅ Rastreo nativo iniciado exitosamente
 [v0] ℹ️ El sistema funcionará en segundo plano incluso con la app cerrada
-\`\`\`
+```
 
 **Sin plugin nativo (fallback):**
-\`\`\`
+```
 [v0] ⚠️ Rastreo nativo no disponible, usando rastreo basado en JavaScript
 [v0] ℹ️ Nota: El rastreo JavaScript solo funciona cuando la app está abierta
-\`\`\`
+```
 
 ### Probar el Rastreo en Segundo Plano
 
@@ -102,7 +102,7 @@ Cuando actives el fichaje automático, verás uno de estos mensajes:
 ### El plugin no se detecta
 
 **Solución:**
-\`\`\`bash
+```bash
 # Reinstalar el plugin
 npm uninstall @capacitor-community/background-geolocation
 npm install @capacitor-community/background-geolocation
@@ -111,16 +111,16 @@ npx cap sync android
 # Limpiar y recompilar en Android Studio
 Build > Clean Project
 Build > Rebuild Project
-\`\`\`
+```
 
 ### Error "Plugin not implemented"
 
 **Causa:** El plugin no está sincronizado correctamente con Android.
 
 **Solución:**
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 
 Luego en Android Studio:
 1. File > Invalidate Caches / Restart
@@ -165,10 +165,10 @@ El sistema crea automáticamente una "geovalla" (geofence) alrededor de cada cen
 
 Cuando el rastreo nativo está activo, verás una notificación persistente:
 
-\`\`\`
+```
 Fichaje Automático Activo
 Rastreando ubicación para fichaje automático
-\`\`\`
+```
 
 Esta notificación es **requerida por Android** para servicios en segundo plano y no se puede ocultar.
 
@@ -184,10 +184,10 @@ El rastreo nativo está optimizado para minimizar el consumo de batería:
 
 Si decides no usar el rastreo nativo:
 
-\`\`\`bash
+```bash
 npm uninstall @capacitor-community/background-geolocation
 npx cap sync android
-\`\`\`
+```
 
 La app seguirá funcionando con el rastreo JavaScript (solo cuando está abierta).
 

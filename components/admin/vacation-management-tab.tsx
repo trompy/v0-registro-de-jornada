@@ -42,9 +42,10 @@ interface VacationRequest {
 interface VacationManagementTabProps {
   adminId: string
   employees: any[]
+  companyId?: string
 }
 
-export function VacationManagementTab({ adminId, employees }: VacationManagementTabProps) {
+export function VacationManagementTab({ adminId, employees, companyId }: VacationManagementTabProps) {
   const supabase = createClient()
   const { toast } = useToast()
   const [requests, setRequests] = useState<VacationRequest[]>([])
@@ -285,7 +286,7 @@ export function VacationManagementTab({ adminId, employees }: VacationManagement
 
   return (
     <div className="space-y-6">
-      <VacationCalendar vacationRequests={requests} readOnly={true} />
+      <VacationCalendar vacationRequests={requests} readOnly={true} companyId={companyId} />
 
       {/* Configuración de días de vacaciones por empleado */}
       <Card>

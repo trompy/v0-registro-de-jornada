@@ -21,27 +21,27 @@ Esta configuración crea una app nativa que carga tu aplicación web desde Verce
 
 Edita `capacitor.config.ts` y reemplaza `https://tu-app.vercel.app` con la URL real de tu aplicación en Vercel.
 
-\`\`\`typescript
+```typescript
 server: {
   url: "https://tu-app-real.vercel.app", // Tu URL de Vercel
   cleartext: true,
   androidScheme: "https",
 }
-\`\`\`
+```
 
 ### 2. Instalar Dependencias de Capacitor
 
-\`\`\`bash
+```bash
 npm install @capacitor/core @capacitor/cli
 npm install @capacitor/android
 npm install @capacitor/geolocation @capacitor/push-notifications @capacitor/splash-screen
-\`\`\`
+```
 
 ### 3. Inicializar Capacitor (si no está inicializado)
 
-\`\`\`bash
+```bash
 npx cap init
-\`\`\`
+```
 
 Cuando te pregunte:
 - **App name**: Registro de Jornada
@@ -49,15 +49,15 @@ Cuando te pregunte:
 
 ### 4. Agregar Plataforma Android
 
-\`\`\`bash
+```bash
 npx cap add android
-\`\`\`
+```
 
 ### 5. Configurar Permisos en Android
 
 Abre `android/app/src/main/AndroidManifest.xml` y agrega estos permisos dentro de `<manifest>`:
 
-\`\`\`xml
+```xml
 <!-- Permisos de ubicación -->
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -70,7 +70,7 @@ Abre `android/app/src/main/AndroidManifest.xml` y agrega estos permisos dentro d
 <!-- Permisos de notificaciones -->
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 <uses-permission android:name="android.permission.VIBRATE" />
-\`\`\`
+```
 
 ### 6. Personalizar Icono y Splash Screen
 
@@ -90,15 +90,15 @@ Coloca tu logo en diferentes tamaños:
 
 ### 7. Sincronizar Proyecto
 
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 
 ### 8. Abrir en Android Studio
 
-\`\`\`bash
+```bash
 npx cap open android
-\`\`\`
+```
 
 ### 9. Generar APK de Prueba
 
@@ -148,16 +148,16 @@ En Android Studio:
 - Solo despliega en Vercel, la app se actualiza automáticamente
 
 **Para cambios en configuración nativa (permisos, iconos, etc.):**
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 Luego regenera el APK en Android Studio
 
 ## Probar en Modo Desarrollo
 
-\`\`\`bash
+```bash
 npx cap run android
-\`\`\`
+```
 
 Esto compila, instala y ejecuta la app en tu dispositivo conectado.
 

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { useRouter } from "next/navigation"
 
 interface CompanyContextType {
   selectedCompanyId: string | null
@@ -16,6 +17,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   const [selectedCompanyId, setSelectedCompanyIdState] = useState<string | null>(null)
   const [companies, setCompanies] = useState<Array<{ id: string; company_name: string; role: string }>>([])
   const [isLoading, setIsLoading] = useState(true)
+  const router = useRouter()
 
   useEffect(() => {
     loadUserCompanies()
@@ -79,7 +81,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   const setSelectedCompanyId = (companyId: string) => {
     setSelectedCompanyIdState(companyId)
     localStorage.setItem("selectedCompanyId", companyId)
-    window.location.href = window.location.pathname
+    router.refresh()
   }
 
   return (

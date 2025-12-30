@@ -29,7 +29,7 @@ Firebase Cloud Messaging usa DOS tipos de claves:
 
 ### Nuestra Implementación
 
-\`\`\`
+```
 ┌─────────────────────────────────┐
 │ CLIENTE (Navegador)             │
 │                                 │
@@ -44,7 +44,7 @@ Firebase Cloud Messaging usa DOS tipos de claves:
 │ 🔒 Server Key (privada)         │ ← NUNCA expuesto
 │ 🔒 Service Role Key (privada)   │ ← NUNCA expuesto
 └─────────────────────────────────┘
-\`\`\`
+```
 
 ## Referencias Oficiales
 

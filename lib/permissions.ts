@@ -1,10 +1,28 @@
 import { Geolocation } from "@capacitor/geolocation"
 import { LocalNotifications } from "@capacitor/local-notifications"
 import { Capacitor } from "@capacitor/core"
+import { App } from "@capacitor/app"
+
+function isNativePlatform(): boolean {
+  return Capacitor.isNativePlatform()
+}
 
 export async function requestForegroundLocationPermission(): Promise<boolean> {
   try {
     console.log("[v0] Solicitando permisos de ubicación en primer plano...")
+
+    if (!isNativePlatform()) {
+      console.log("[v0] Plataforma web detectada, usando API del navegador")
+
+      if (!("geolocation" in navigator)) {
+        console.log("[v0] Geolocalización no disponible en este navegador")
+        return false
+      }
+
+      // En web, no necesitamos solicitar permisos explícitos
+      // El navegador lo hace automáticamente cuando se usa
+      return true
+    }
 
     const permissions = await Geolocation.checkPermissions()
     console.log("[v0] Estado actual de permisos:", permissions)
@@ -35,6 +53,11 @@ export async function requestForegroundLocationPermission(): Promise<boolean> {
 
 export async function requestBackgroundLocationPermission(): Promise<boolean> {
   try {
+    if (!isNativePlatform()) {
+      console.log("[v0] Permisos de ubicación en segundo plano no disponibles en web")
+      return true
+    }
+
     // Solo en Android
     if (Capacitor.getPlatform() !== "android") {
       console.log("[v0] Permisos de ubicación en segundo plano solo necesarios en Android")
@@ -43,22 +66,55 @@ export async function requestBackgroundLocationPermission(): Promise<boolean> {
 
     console.log("[v0] Solicitando permisos de ubicación en segundo plano...")
 
-    // Primero verificar que tengamos permisos de primer plano
+    // Primero asegurarse de que tenemos permisos de primer plano
     const foregroundGranted = await requestForegroundLocationPermission()
     if (!foregroundGranted) {
       console.log("[v0] No se pueden solicitar permisos de segundo plano sin permisos de primer plano")
       return false
     }
 
-    // En Android 10+, necesitamos solicitar el permiso de segundo plano por separado
-    // Esto se hace a través de la configuración del sistema
-    console.log("[v0] Para habilitar ubicación en segundo plano:")
-    console.log("[v0] 1. Ve a Configuración > Aplicaciones > Registro de Jornada")
-    console.log("[v0] 2. Toca en 'Permisos'")
-    console.log("[v0] 3. Toca en 'Ubicación'")
-    console.log("[v0] 4. Selecciona 'Permitir todo el tiempo'")
+    try {
+      if (typeof window !== "undefined" && isNativePlatform()) {
+        // Import dinámico que solo se ejecuta en dispositivos Android
+        const BackgroundGeolocationModule = await import("@capacitor-community/background-geolocation").catch((err) => {
+          console.log("[v0] Plugin BackgroundGeolocation no disponible:", err.message)
+          return null
+        })
 
-    return true
+        if (BackgroundGeolocationModule?.BackgroundGeolocation) {
+          const permissions = await BackgroundGeolocationModule.BackgroundGeolocation.requestPermissions()
+          console.log("[v0] Resultado de permisos de BackgroundGeolocation:", permissions)
+
+          if (permissions?.location === "granted") {
+            console.log("[v0] ✅ Permisos de ubicación en segundo plano concedidos")
+            return true
+          }
+        }
+      }
+    } catch (bgError) {
+      console.log("[v0] Plugin BackgroundGeolocation no disponible, usando método alternativo")
+    }
+
+    // Fallback: mostrar instrucciones al usuario
+    console.log("[v0] ⚠️ Permisos de ubicación en segundo plano no concedidos")
+
+    if (Capacitor.getPlatform() === "android") {
+      const message =
+        "Para que el fichaje automático funcione en segundo plano, necesitas otorgar el permiso de ubicación 'Siempre'.\n\n" +
+        "¿Quieres abrir la configuración de la app ahora?"
+
+      if (confirm(message)) {
+        try {
+          // Intentar abrir la configuración de la app
+          await App.openUrl({ url: "app-settings:" })
+          console.log("[v0] Abriendo configuración de la app...")
+        } catch (error) {
+          console.log("[v0] No se pudo abrir configuración automáticamente")
+        }
+      }
+    }
+
+    return false
   } catch (error) {
     console.error("[v0] Error al solicitar permisos de ubicación en segundo plano:", error)
     return false
@@ -77,18 +133,46 @@ export async function requestNotificationPermission(): Promise<boolean> {
   try {
     console.log("[v0] Solicitando permisos de notificaciones...")
 
-    // Usar el plugin de Capacitor si está disponible
-    if (Capacitor.isNativePlatform()) {
+    if (isNativePlatform()) {
+      // En Android 13+ (API 33+), usar PushNotifications para solicitar POST_NOTIFICATIONS
+      if (Capacitor.getPlatform() === "android") {
+        try {
+          const { PushNotifications } = await import("@capacitor/push-notifications")
+
+          const permission = await PushNotifications.checkPermissions()
+          console.log("[v0] Estado actual de permisos de push notifications:", permission)
+
+          if (permission.receive === "granted") {
+            console.log("[v0] Permisos de notificaciones push ya concedidos")
+            return true
+          }
+
+          const result = await PushNotifications.requestPermissions()
+          console.log("[v0] Resultado de solicitud de push notifications:", result)
+
+          if (result.receive === "granted") {
+            console.log("[v0] ✅ Permisos de notificaciones push concedidos")
+            return true
+          } else {
+            console.log("[v0] ⚠️ Permisos de notificaciones push no concedidos")
+            return false
+          }
+        } catch (pushError) {
+          console.log("[v0] Error con PushNotifications, usando LocalNotifications como fallback:", pushError)
+        }
+      }
+
+      // Fallback: usar LocalNotifications (para notificaciones locales)
       const permission = await LocalNotifications.checkPermissions()
-      console.log("[v0] Estado actual de permisos de notificaciones:", permission)
+      console.log("[v0] Estado actual de permisos de notificaciones locales:", permission)
 
       if (permission.display === "granted") {
-        console.log("[v0] Permisos de notificaciones ya concedidos")
+        console.log("[v0] Permisos de notificaciones locales ya concedidos")
         return true
       }
 
       const result = await LocalNotifications.requestPermissions()
-      console.log("[v0] Resultado de solicitud de notificaciones:", result)
+      console.log("[v0] Resultado de solicitud de notificaciones locales:", result)
       return result.display === "granted"
     }
 
@@ -105,6 +189,10 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
     if (Notification.permission === "denied") {
       console.log("[v0] Permisos de notificaciones denegados")
+      console.log("[v0] ⚠️ El usuario ha bloqueado las notificaciones para este sitio.")
+      console.log(
+        "[v0] Para activarlas, haz clic en el icono del candado en la barra de direcciones y selecciona 'Permitir' en Notificaciones.",
+      )
       return false
     }
 
@@ -148,16 +236,18 @@ export async function checkAllPermissions(): Promise<{
   notifications: boolean
 }> {
   try {
+    if (!isNativePlatform()) {
+      return {
+        location: "geolocation" in navigator,
+        notifications: "Notification" in window && Notification.permission === "granted",
+      }
+    }
+
     const locationPerms = await Geolocation.checkPermissions()
     const locationGranted = locationPerms.location === "granted" || locationPerms.coarseLocation === "granted"
 
-    let notificationsGranted = false
-    if (Capacitor.isNativePlatform()) {
-      const notifPerms = await LocalNotifications.checkPermissions()
-      notificationsGranted = notifPerms.display === "granted"
-    } else {
-      notificationsGranted = "Notification" in window && Notification.permission === "granted"
-    }
+    const notifPerms = await LocalNotifications.checkPermissions()
+    const notificationsGranted = notifPerms.display === "granted"
 
     return {
       location: locationGranted,

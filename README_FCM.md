@@ -50,7 +50,7 @@ Nuestra implementación es segura porque:
 3. **NO marques** "Firebase Hosting" (no lo necesitamos)
 4. Haz clic en **"Registrar app"**
 5. **IMPORTANTE:** Copia las credenciales que aparecen. Necesitarás:
-   \`\`\`javascript
+   ```javascript
    const firebaseConfig = {
      apiKey: "AIza...",
      authDomain: "control-de-horas.firebaseapp.com",
@@ -59,7 +59,7 @@ Nuestra implementación es segura porque:
      messagingSenderId: "123456789",
      appId: "1:123456789:web:abcdef"
    };
-   \`\`\`
+   ```
 
 ### 3️⃣ Habilitar Cloud Messaging
 
@@ -78,7 +78,7 @@ Nuestra implementación es segura porque:
 Ve a tu proyecto en Vercel → Settings → Environment Variables y agrega:
 
 #### Variables del Frontend (NEXT_PUBLIC_*)
-\`\`\`env
+```env
 NEXT_PUBLIC_FIREBASE_API_KEY=AIza...
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=control-de-horas.firebaseapp.com
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=control-de-horas
@@ -86,7 +86,7 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=control-de-horas.appspot.com
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=123456789
 NEXT_PUBLIC_FIREBASE_APP_ID=1:123456789:web:abcdef
 NEXT_PUBLIC_FIREBASE_VAPID_KEY=BKg3x7y...
-\`\`\`
+```
 
 **Importante:** Estas variables deben estar disponibles en **Development, Preview y Production**.
 
@@ -94,7 +94,7 @@ NEXT_PUBLIC_FIREBASE_VAPID_KEY=BKg3x7y...
 
 Edita el archivo `public/firebase-messaging-sw.js`:
 
-\`\`\`javascript
+```javascript
 // Reemplaza 'YOUR_API_KEY' con tus credenciales reales
 firebase.initializeApp({
   apiKey: 'AIza...',
@@ -104,7 +104,7 @@ firebase.initializeApp({
   messagingSenderId: '123456789',
   appId: '1:123456789:web:abcdef',
 })
-\`\`\`
+```
 
 ### 6️⃣ Ejecutar Scripts SQL en Supabase
 
@@ -122,29 +122,29 @@ Esto crea:
 ### 7️⃣ Configurar Supabase Edge Function
 
 #### Instalar Supabase CLI (si no lo tienes):
-\`\`\`bash
+```bash
 npm install -g supabase
-\`\`\`
+```
 
 #### Iniciar sesión y vincular proyecto:
-\`\`\`bash
+```bash
 # Iniciar sesión
 supabase login
 
 # Vincular tu proyecto (encuentra el project-ref en la URL de Supabase)
 # URL: https://app.supabase.com/project/ESTE_ES_TU_PROJECT_REF
 supabase link --project-ref tu-project-ref
-\`\`\`
+```
 
 #### Desplegar la Edge Function:
-\`\`\`bash
+```bash
 supabase functions deploy send-fcm-notification
-\`\`\`
+```
 
 #### Configurar la Server Key de Firebase:
-\`\`\`bash
+```bash
 supabase secrets set FIREBASE_SERVER_KEY=AAAAxxx...
-\`\`\`
+```
 
 (Reemplaza `AAAAxxx...` con tu Server Key de Firebase del paso 3)
 
@@ -153,13 +153,13 @@ supabase secrets set FIREBASE_SERVER_KEY=AAAAxxx...
 1. Ve a Supabase Dashboard → **SQL Editor**
 2. Crea una nueva query
 3. **Primero**, configura las variables necesarias:
-   \`\`\`sql
+   ```sql
    -- Reemplaza con tu URL de Supabase
    ALTER DATABASE postgres SET app.supabase_url TO 'https://tuproyecto.supabase.co';
    
    -- Reemplaza con tu Service Role Key (Settings → API → service_role)
    ALTER DATABASE postgres SET app.supabase_service_role_key TO 'eyJhb...';
-   \`\`\`
+   ```
 4. Luego, pega el contenido de `supabase/functions/database-triggers.sql`
 5. Haz clic en **Run**
 
@@ -210,11 +210,11 @@ Estos triggers envían notificaciones automáticamente cuando:
 1. Verifica que todas las variables `NEXT_PUBLIC_FIREBASE_*` estén en Vercel
 2. Asegúrate de hacer **Redeploy** después de agregar variables
 3. En desarrollo local, crea un archivo `.env.local`:
-   \`\`\`env
+   ```env
    NEXT_PUBLIC_FIREBASE_API_KEY=...
    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=...
    # ... todas las demás variables
-   \`\`\`
+   ```
 
 ### ❌ "No se pudo obtener el token"
 
@@ -242,19 +242,19 @@ Estos triggers envían notificaciones automáticamente cuando:
 
 **Solución:**
 1. Verifica que la función esté desplegada:
-   \`\`\`bash
+   ```bash
    supabase functions list
-   \`\`\`
+   ```
    Deberías ver `send-fcm-notification` en la lista
 2. Verifica que la Server Key esté configurada:
-   \`\`\`bash
+   ```bash
    supabase secrets list
-   \`\`\`
+   ```
    Deberías ver `FIREBASE_SERVER_KEY`
 3. Verifica los logs de la función:
-   \`\`\`bash
+   ```bash
    supabase functions logs send-fcm-notification
-   \`\`\`
+   ```
 4. Prueba la función manualmente en Supabase Dashboard → **Edge Functions**
 
 ### ❌ Los triggers no se ejecutan
@@ -263,19 +263,19 @@ Estos triggers envían notificaciones automáticamente cuando:
 
 **Solución:**
 1. Verifica las variables de configuración en Supabase → **SQL Editor**:
-   \`\`\`sql
+   ```sql
    SHOW app.supabase_url;
    SHOW app.supabase_service_role_key;
-   \`\`\`
+   ```
 2. Si están vacías, ejecútalas nuevamente:
-   \`\`\`sql
+   ```sql
    ALTER DATABASE postgres SET app.supabase_url TO 'https://tuproyecto.supabase.co';
    ALTER DATABASE postgres SET app.supabase_service_role_key TO 'eyJhb...';
-   \`\`\`
+   ```
 3. Verifica que los triggers existan:
-   \`\`\`sql
+   ```sql
    SELECT * FROM pg_trigger WHERE tgname LIKE '%notify%';
-   \`\`\`
+   ```
 
 ---
 
@@ -295,7 +295,7 @@ Estos triggers envían notificaciones automáticamente cuando:
 
 ## 🏗️ Arquitectura del Sistema
 
-\`\`\`
+```
 ┌─────────────┐
 │  Empleado   │
 │  Ficha      │
@@ -327,7 +327,7 @@ Estos triggers envían notificaciones automáticamente cuando:
 │  (aunque esté       │
 │   cerrada la app)   │
 └─────────────────────┘
-\`\`\`
+```
 
 ---
 
@@ -336,18 +336,18 @@ Estos triggers envían notificaciones automáticamente cuando:
 Cuando un empleado ficha, los administradores reciben:
 
 **Fichaje de Entrada:**
-\`\`\`
+```
 Título: "Fichaje de Entrada"
 Mensaje: "[Nombre] ha fichado entrada en [Centro]"
 Datos: user_id, work_center_id
-\`\`\`
+```
 
 **Fichaje de Salida:**
-\`\`\`
+```
 Título: "Fichaje de Salida"
 Mensaje: "[Nombre] ha fichado salida de [Centro] (X.XX h trabajadas)"
 Datos: user_id, work_center_id, hours_worked
-\`\`\`
+```
 
 ---
 
@@ -372,9 +372,9 @@ Datos: user_id, work_center_id, hours_worked
 3. **Testing en desarrollo:** Las notificaciones funcionan perfectamente en localhost. No necesitas desplegar para probar.
 
 4. **Monitoreo:** Usa Supabase Edge Function logs para monitorear el envío de notificaciones:
-   \`\`\`bash
+   ```bash
    supabase functions logs send-fcm-notification --tail
-   \`\`\`
+   ```
 
 5. **Límites de Firebase:** El plan gratuito de Firebase permite envíos ilimitados de notificaciones push. Solo pagas si usas otros servicios de Firebase.
 

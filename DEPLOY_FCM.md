@@ -36,7 +36,7 @@ Esta guía te llevará paso a paso para desplegar completamente el sistema de no
 
 Ve a tu proyecto en Vercel → Settings → Environment Variables y agrega:
 
-\`\`\`
+```
 NEXT_PUBLIC_FIREBASE_API_KEY=tu_api_key
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=tu_proyecto.firebaseapp.com
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=tu_proyecto_id
@@ -44,7 +44,7 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=tu_proyecto.appspot.com
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=tu_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=tu_app_id
 NEXT_PUBLIC_FIREBASE_VAPID_KEY=tu_vapid_key_publica
-\`\`\`
+```
 
 ## Paso 3: Configurar Supabase (10 minutos)
 
@@ -53,7 +53,7 @@ NEXT_PUBLIC_FIREBASE_VAPID_KEY=tu_vapid_key_publica
 2. Ejecuta el contenido de `scripts/add_fcm_tokens_v1.sql`
 
 ### 3.2 Desplegar Edge Function
-\`\`\`bash
+```bash
 # Instalar Supabase CLI si no lo tienes
 npm install -g supabase
 
@@ -68,7 +68,7 @@ supabase secrets set FIREBASE_SERVER_KEY=tu_server_key_aqui
 
 # Desplegar la función
 supabase functions deploy send-clock-notification
-\`\`\`
+```
 
 ### 3.3 Configurar triggers
 1. En Supabase Dashboard, ve a SQL Editor
@@ -77,17 +77,17 @@ supabase functions deploy send-clock-notification
 4. Habilita la extensión "http" (si no está habilitada)
 
 ### 3.4 Configurar settings de Supabase
-\`\`\`sql
+```sql
 -- Ejecuta esto en SQL Editor
 ALTER DATABASE postgres SET "app.supabase_url" TO 'https://tu-proyecto.supabase.co';
 ALTER DATABASE postgres SET "app.supabase_service_role_key" TO 'tu_service_role_key';
-\`\`\`
+```
 
 ## Paso 4: Actualizar Service Worker (2 minutos)
 
 Edita `public/firebase-messaging-sw.js` y reemplaza las credenciales de prueba con las reales:
 
-\`\`\`javascript
+```javascript
 const firebaseConfig = {
   apiKey: "tu_api_key",
   authDomain: "tu_proyecto.firebaseapp.com",
@@ -96,12 +96,12 @@ const firebaseConfig = {
   messagingSenderId: "tu_sender_id",
   appId: "tu_app_id"
 };
-\`\`\`
+```
 
 ## Paso 5: Desplegar y Probar (5 minutos)
 
 ### 5.1 Desplegar
-\`\`\`bash
+```bash
 # Commit y push los cambios
 git add .
 git commit -m "Configurar FCM"
@@ -109,7 +109,7 @@ git push
 
 # O despliega directamente en Vercel
 vercel --prod
-\`\`\`
+```
 
 ### 5.2 Probar
 1. Abre la aplicación en tu navegador

@@ -23,6 +23,8 @@ import { OnboardingPermissions } from "@/components/onboarding-permissions"
 import { WhatsAppReminderSettings } from "@/components/employee/whatsapp-reminder-settings"
 import { WhatsAppReminderMonitor } from "@/components/whatsapp-reminder-monitor"
 import { FCMTokenManager } from "@/components/fcm-token-manager"
+import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
+import { Capacitor } from "@capacitor/core"
 
 export default function EmployeePage() {
   const router = useRouter()
@@ -187,6 +189,8 @@ export default function EmployeePage() {
 
   return (
     <div className="min-h-svh bg-gray-200 overflow-x-hidden">
+      <FCMNativeInitializer mode="headless" />
+
       <OnboardingPermissions />
       <SessionManager />
       {user && profile && <BackgroundTrackingInitializer userId={user.id} autoStart={true} />}
@@ -277,7 +281,7 @@ export default function EmployeePage() {
 
           <TabsContent value="settings" className="mt-4 sm:mt-6">
             <div className="flex flex-col gap-4">
-              <FCMTokenManager />
+              {Capacitor.isNativePlatform() ? <FCMNativeInitializer mode="full" /> : <FCMTokenManager />}
               <WhatsAppReminderSettings userId={user.id} />
             </div>
           </TabsContent>

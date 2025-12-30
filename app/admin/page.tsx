@@ -1,26 +1,35 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X } from "lucide-react"
+import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X, User } from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
-import { WorkCenterForm } from "@/components/work-center-form"
-import { WorkCenterCard } from "@/components/work-center-card"
+import { WorkCentersTab } from "@/components/admin/work-centers-tab"
 import { ManualEmployeeForm } from "@/components/manual-employee-form"
 import { ScheduleManagement } from "@/components/schedule-management"
 import Link from "next/link"
 import { VacationManagementTab } from "@/components/admin/vacation-management-tab"
 import { TimeRecordsTab } from "@/components/admin/time-records-tab"
-import { CompanySettingsTab } from "@/components/admin/company-settings-tab"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
-import { HolidaysManagement } from "@/components/admin/holidays-management"
+import { AdminNotifications } from "@/components/admin/admin-notifications"
+import { Capacitor } from "@capacitor/core"
+import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
+import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
+import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
+import { useRouter } from "next/navigation"
+
+console.log("[v0] Admin page - Platform detection:", {
+  isNative: Capacitor.isNativePlatform(),
+  platform: Capacitor.getPlatform(),
+})
 
 export default function AdminPage() {
+  const router = useRouter()
   const [employees, setEmployees] = useState<any[]>([])
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [timeRecords, setTimeRecords] = useState<any[]>([])
@@ -39,180 +48,188 @@ export default function AdminPage() {
   const [recentActivity, setRecentActivity] = useState<any[]>([])
   const [pendingRequests, setPendingRequests] = useState<any[]>([])
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
+  const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  const fetchData = async () => {
-    const supabase = createClient()
-    setIsLoading(true)
-
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-
-      if (!user) {
-        window.location.href = "/login"
-        return
+  const fetchData = useCallback(
+    async (skipLoading = false) => {
+      const supabase = createClient()
+      if (!skipLoading) {
+        setIsLoading(true)
       }
 
-      if (!selectedCompanyId) {
-        setIsLoading(false)
-        return
-      }
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
 
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("role, company_id")
-        .eq("id", user.id)
-        .eq("company_id", selectedCompanyId)
-        .single()
+        if (!user) {
+          router.push("/login")
+          return
+        }
 
-      if (!profileData) {
-        window.location.href = "/login"
-        return
-      }
+        if (!selectedCompanyId) {
+          setIsLoading(false)
+          return
+        }
 
-      const normalizedRole = profileData.role?.toLowerCase().trim()
+        const { data: profileData } = await supabase
+          .from("profiles")
+          .select("role, company_id")
+          .eq("id", user.id)
+          .eq("company_id", selectedCompanyId)
+          .single()
 
-      if (normalizedRole !== "admin") {
-        window.location.href = "/employee"
-        return
-      }
+        if (!profileData) {
+          router.push("/login")
+          return
+        }
 
-      setAdminId(user.id)
+        const normalizedRole = profileData.role?.toLowerCase().trim()
 
-      const companyId = selectedCompanyId
+        if (normalizedRole !== "admin") {
+          router.push("/employee")
+          return
+        }
 
-      const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
+        setAdminId(user.id)
 
-      setCompanyInfo(company)
-      setCompanySettings(company)
+        const companyId = selectedCompanyId
 
-      const employeesData = await getActiveEmployees(companyId)
-      setEmployees(employeesData)
+        const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
-      const { data: centers } = await supabase
-        .from("work_centers")
-        .select("*")
-        .eq("company_id", companyId)
-        .order("name")
+        setCompanyInfo(company)
+        setCompanySettings(company)
 
-      setWorkCenters(centers || [])
+        const employeesData = await getActiveEmployees(companyId)
+        setEmployees(employeesData)
 
-      const { count: activeCount } = await supabase
-        .from("time_records")
-        .select("*", { count: "exact", head: true })
-        .eq("company_id", companyId)
-        .is("clock_out_time", null)
+        const { data: centers } = await supabase
+          .from("work_centers")
+          .select("*")
+          .eq("company_id", companyId)
+          .order("name")
 
-      const { count: totalCount } = await supabase
-        .from("time_records")
-        .select("*", { count: "exact", head: true })
-        .eq("company_id", companyId)
+        setWorkCenters(centers || [])
 
-      const { count: completedCount } = await supabase
-        .from("time_records")
-        .select("*", { count: "exact", head: true })
-        .eq("company_id", companyId)
-        .not("clock_out_time", "is", null)
+        const { count: activeCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .is("clock_out_time", null)
 
-      const today = new Date().toISOString().split("T")[0]
-      const { count: vacationCount } = await supabase
-        .from("vacation_requests")
-        .select("*", { count: "exact", head: true })
-        .eq("company_id", companyId)
-        .eq("status", "approved")
-        .lte("start_date", today)
-        .gte("end_date", today)
+        const { count: totalCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
 
-      setStats({
-        activeRecords: activeCount || 0,
-        onVacation: vacationCount || 0,
-        totalRecords: totalCount || 0,
-        completedRecords: completedCount || 0,
-      })
+        const { count: completedCount } = await supabase
+          .from("time_records")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .not("clock_out_time", "is", null)
 
-      const twentyFourHoursAgo = new Date()
-      twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24)
+        const today = new Date().toISOString().split("T")[0]
+        const { count: vacationCount } = await supabase
+          .from("vacation_requests")
+          .select("*", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .eq("status", "approved")
+          .lte("start_date", today)
+          .gte("end_date", today)
 
-      const { data: recentRecords } = await supabase
-        .from("time_records")
-        .select(
-          `
+        setStats({
+          activeRecords: activeCount || 0,
+          onVacation: vacationCount || 0,
+          totalRecords: totalCount || 0,
+          completedRecords: completedCount || 0,
+        })
+
+        const twentyFourHoursAgo = new Date()
+        twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24)
+
+        const { data: recentRecords } = await supabase
+          .from("time_records")
+          .select(
+            `
           id,
           clock_in_time,
           clock_out_time,
           user_id,
           work_center_id
         `,
-        )
-        .eq("company_id", companyId)
-        .gte("clock_in_time", twentyFourHoursAgo.toISOString())
-        .order("clock_in_time", { ascending: false })
-        .limit(10)
+          )
+          .eq("company_id", companyId)
+          .gte("clock_in_time", twentyFourHoursAgo.toISOString())
+          .order("clock_in_time", { ascending: false })
+          .limit(10)
 
-      const { data: profiles } = await supabase.from("profiles").select("id, full_name").eq("company_id", companyId)
+        const { data: profiles } = await supabase.from("profiles").select("id, full_name").eq("company_id", companyId)
 
-      const profilesMap = new Map(profiles?.map((p) => [p.id, p]) || [])
-      const centersMap = new Map(centers?.map((c) => [c.id, c]) || [])
+        const profilesMap = new Map(profiles?.map((p) => [p.id, p]) || [])
+        const centersMap = new Map(centers?.map((c) => [c.id, c]) || [])
 
-      const mappedRecentRecords =
-        recentRecords?.map((record: any) => ({
-          ...record,
-          profiles: profilesMap.get(record.user_id) || { full_name: "Usuario desconocido" },
-          work_centers: centersMap.get(record.work_center_id) || { name: "Centro desconocido" },
-        })) || []
+        const mappedRecentRecords =
+          recentRecords?.map((record: any) => ({
+            ...record,
+            profiles: profilesMap.get(record.user_id) || { full_name: "Usuario desconocido" },
+            work_centers: centersMap.get(record.work_center_id) || { name: "Centro desconocido" },
+          })) || []
 
-      setRecentActivity(mappedRecentRecords)
+        setRecentActivity(mappedRecentRecords)
 
-      const { data: pendingVacations } = await supabase
-        .from("vacation_requests")
-        .select(
-          `
+        const { data: pendingVacations } = await supabase
+          .from("vacation_requests")
+          .select(
+            `
           id,
           start_date,
           end_date,
           days_count,
           user_id
         `,
-        )
-        .eq("company_id", companyId)
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(10)
+          )
+          .eq("company_id", companyId)
+          .eq("status", "pending")
+          .order("created_at", { ascending: false })
+          .limit(10)
 
-      const mappedPendingRequests =
-        pendingVacations?.map((request: any) => ({
-          ...request,
-          profiles: profilesMap.get(request.user_id) || { full_name: "Usuario desconocido" },
-        })) || []
-
-      setPendingRequests(mappedPendingRequests)
-
-      const { data: records, error: recordsError } = await supabase
-        .from("time_records")
-        .select("*")
-        .eq("company_id", companyId)
-        .order("clock_in_time", { ascending: false })
-
-      if (recordsError) {
-        console.error("Error al obtener registros de tiempo:", recordsError.message)
-        setTimeRecords([])
-      } else {
-        const mappedRecords =
-          records?.map((record: any) => ({
-            ...record,
-            profiles: profilesMap.get(record.user_id) || { full_name: "Usuario desconocido" },
-            work_centers: centersMap.get(record.work_center_id) || { name: "Centro desconocido" },
+        const mappedPendingRequests =
+          pendingVacations?.map((request: any) => ({
+            ...request,
+            profiles: profilesMap.get(request.user_id) || { full_name: "Usuario desconocido" },
           })) || []
 
-        setTimeRecords(mappedRecords)
+        setPendingRequests(mappedPendingRequests)
+
+        const { data: records, error: recordsError } = await supabase
+          .from("time_records")
+          .select("*")
+          .eq("company_id", companyId)
+          .order("clock_in_time", { ascending: false })
+
+        if (recordsError) {
+          console.error("Error al obtener registros de tiempo:", recordsError.message)
+          setTimeRecords([])
+        } else {
+          const mappedRecords =
+            records?.map((record: any) => ({
+              ...record,
+              profiles: profilesMap.get(record.user_id) || { full_name: "Usuario desconocido" },
+              work_centers: centersMap.get(record.work_center_id) || { name: "Centro desconocido" },
+            })) || []
+
+          setTimeRecords(mappedRecords)
+        }
+      } catch (error) {
+        console.error("Error fetching data:", error)
+      } finally {
+        if (!skipLoading) {
+          setIsLoading(false)
+        }
       }
-    } catch (error) {
-      console.error("Error fetching data:", error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
+    },
+    [selectedCompanyId, router],
+  )
 
   const handleDeactivate = async (employeeId: string, employeeName: string, employeeEmail: string) => {
     if (!confirm(`¿Estás seguro de que quieres desactivar a ${employeeName} (${employeeEmail})?`)) return
@@ -230,7 +247,7 @@ export default function AdminPage() {
   const handleSignOut = async () => {
     const supabase = createClient()
     await supabase.auth.signOut()
-    window.location.href = "/login"
+    router.push("/login")
   }
 
   const handleVacationRequest = async (requestId: string, action: "approved" | "rejected") => {
@@ -260,14 +277,65 @@ export default function AdminPage() {
     if (selectedCompanyId && !companyLoading) {
       fetchData()
     }
-  }, [selectedCompanyId, companyLoading])
+  }, [selectedCompanyId, companyLoading, fetchData])
+
+  // Suscripción en tiempo real a cambios en time_records
+  useEffect(() => {
+    if (!selectedCompanyId || companyLoading) return
+
+    const supabase = createClient()
+
+    // Suscripción a cambios en time_records
+    const channel = supabase
+      .channel(`time_records_changes_${selectedCompanyId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*", // INSERT, UPDATE, DELETE
+          schema: "public",
+          table: "time_records",
+          filter: `company_id=eq.${selectedCompanyId}`,
+        },
+        (payload) => {
+          // Limpiar timeout anterior si existe (debounce)
+          if (refreshTimeoutRef.current) {
+            clearTimeout(refreshTimeoutRef.current)
+          }
+
+          // Refrescar datos cuando hay cambios (con un pequeño delay para evitar múltiples refrescos)
+          refreshTimeoutRef.current = setTimeout(() => {
+            fetchData(true)
+          }, 1000)
+        },
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
+        }
+      })
+
+    // Limpiar suscripción y timeout al desmontar
+    return () => {
+      if (refreshTimeoutRef.current) {
+        clearTimeout(refreshTimeoutRef.current)
+        refreshTimeoutRef.current = null
+      }
+      supabase.removeChannel(channel)
+    }
+  }, [selectedCompanyId, companyLoading, fetchData])
 
   if (isLoading || companyLoading) {
     return (
-      <div className="grid w-full grid-cols-5 gap-1 p-1 rounded-lg h-auto bg-sidebar">
-        <div className="text-center space-y-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="text-gray-600">Cargando panel de administración...</p>
+      <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-blue-50 via-background to-cyan-50">
+        <div className="text-center space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg">
+            <div className="animate-spin rounded-full h-10 w-10 border-4 border-white border-t-transparent"></div>
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">Cargando Panel de Administración</h2>
+            <p className="mt-2 text-sm text-muted-foreground">Obteniendo información de la empresa...</p>
+          </div>
         </div>
       </div>
     )
@@ -297,36 +365,7 @@ export default function AdminPage() {
 
             <div className="flex items-center gap-2">
               <CompanySwitcher />
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="hidden sm:flex bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4 mr-1" />
-                  <span className="hidden xs:inline">Código</span>
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                size="icon"
-                variant="outline"
-                className="sm:hidden bg-white/10 text-white border-white/20 hover:bg-white/20"
-              >
-                <Link href="/admin/generate-code">
-                  <Plus className="h-4 w-4" />
-                </Link>
-              </Button>
-
-              <div className="hidden sm:flex items-center gap-2 text-white">
-                <Building2 className="h-4 w-4" />
-                <Badge variant="outline" className="hidden xs:inline bg-white/10 text-white border-white/20">
-                  Admin
-                </Badge>
-              </div>
-
+              {adminId && <AdminNotifications userId={adminId} />}
               <Button
                 variant="outline"
                 size="sm"
@@ -421,13 +460,30 @@ export default function AdminPage() {
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
             </Button>
+            <Button
+              variant={activeTab === "profile" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("profile")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <User className="h-4 w-4 mr-2" />
+              Perfil
+            </Button>
           </div>
+        </div>
+      )}
+
+      {adminId && Capacitor.isNativePlatform() && (
+        <div className="hidden">
+          <FCMNativeInitializer mode="background" />
         </div>
       )}
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-7 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          <TabsList className="grid w-full grid-cols-8 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -483,6 +539,14 @@ export default function AdminPage() {
               <Building2 className="h-5 w-5" />
               <span className="hidden sm:inline">Empresa</span>
               <span className="sm:hidden text-[10px]">Emp.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="profile"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <User className="h-5 w-5" />
+              <span className="hidden sm:inline">Perfil</span>
+              <span className="sm:hidden text-[10px]">Perf.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -739,37 +803,7 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="work-centers" className="space-y-6 mt-6">
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-lg">Crear Centro</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <WorkCenterForm onSuccess={fetchData} />
-                </CardContent>
-              </Card>
-
-              <Card className="xl:col-span-2">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-lg">Centros de Trabajo</CardTitle>
-                  <CardDescription>{workCenters.length} centros configurados</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {workCenters.length === 0 ? (
-                    <div className="text-center py-8">
-                      <MapPin className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                      <p className="text-gray-600">No hay centros</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {workCenters.map((center) => (
-                        <WorkCenterCard key={center.id} center={center} onUpdate={fetchData} onDelete={fetchData} />
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+            <WorkCentersTab workCenters={workCenters} userId={adminId} />
           </TabsContent>
 
           <TabsContent value="schedule" className="space-y-6 mt-6">
@@ -777,7 +811,7 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="vacations" className="space-y-6 mt-6">
-            <VacationManagementTab adminId={adminId} employees={employees} />
+            <VacationManagementTab adminId={adminId} employees={employees} companyId={selectedCompanyId} />
           </TabsContent>
 
           <TabsContent value="time-records" className="space-y-6 mt-6">
@@ -785,10 +819,11 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="company" className="space-y-6 mt-6">
-            <div className="space-y-4">
-              <CompanySettingsTab settings={companySettings} />
-              {selectedCompanyId && adminId && <HolidaysManagement companyId={selectedCompanyId} userId={adminId} />}
-            </div>
+            <CompanyManagementTab companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="profile" className="space-y-6 mt-6">
+            <ProfileTab userId={adminId} />
           </TabsContent>
         </Tabs>
       </div>

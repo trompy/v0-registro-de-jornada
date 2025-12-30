@@ -234,6 +234,7 @@ export function VacationRequestsTab({ userId, profile }: VacationRequestsTabProp
         selectedDates={selectedDates}
         onDateSelect={setSelectedDates}
         readOnly={false}
+        companyId={profile?.company_id}
       />
 
       {/* Formulario de nueva solicitud */}

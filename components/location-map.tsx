@@ -20,18 +20,33 @@ declare global {
 
 export function LocationMap({ onLocationSelect, initialLat, initialLng }: LocationMapProps) {
   const mapRef = useRef<HTMLDivElement>(null)
-  const [map, setMap] = useState<any>(null)
-  const [marker, setMarker] = useState<any>(null)
+  const mapInstanceRef = useRef<any>(null)
+  const markerInstanceRef = useRef<any>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [isLoading, setIsLoading] = useState(true)
-  const [mapLoaded, setMapLoaded] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Cargar Leaflet CSS y JS dinámicamente
+    return () => {
+      if (markerInstanceRef.current) {
+        markerInstanceRef.current.remove()
+        markerInstanceRef.current = null
+      }
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (mapInstanceRef.current) {
+      return
+    }
+
     const loadLeaflet = () => {
       // Verificar si ya está cargado
       if (window.L) {
-        setMapLoaded(true)
         initializeMap()
         return
       }
@@ -50,81 +65,123 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       script.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       script.crossOrigin = ""
       script.onload = () => {
-        setMapLoaded(true)
-        initializeMap()
+        setTimeout(() => {
+          initializeMap()
+        }, 200)
       }
       script.onerror = () => {
         console.error("Failed to load Leaflet")
+        setError("Error al cargar el mapa. Verifica tu conexión a internet.")
         setIsLoading(false)
       }
       document.head.appendChild(script)
     }
 
     const initializeMap = () => {
-      if (!mapRef.current || !window.L) {
-        console.log("Map container or Leaflet not ready")
+      if (!mapRef.current) {
+        console.log("[v0] Map container not ready")
+        return
+      }
+
+      if (!window.L) {
+        console.log("[v0] Leaflet not loaded yet")
+        return
+      }
+
+      if (mapInstanceRef.current) {
+        console.log("[v0] Map already initialized")
+        setTimeout(() => {
+          mapInstanceRef.current?.invalidateSize()
+        }, 100)
         return
       }
 
       try {
-        console.log("Initializing map...")
-        const center = initialLat && initialLng 
-          ? [initialLat, initialLng] 
-          : [40.4168, -3.7038] // Madrid por defecto
+        console.log("[v0] Initializing map...")
+        const L = window.L
 
-        const newMap = window.L.map(mapRef.current).setView(center, 13)
+        if (!L.Icon.Default.prototype._getIconUrl_fixed) {
+          delete L.Icon.Default.prototype._getIconUrl
+          L.Icon.Default.mergeOptions({
+            iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+            iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+            shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+          })
+          L.Icon.Default.prototype._getIconUrl_fixed = true
+        }
+
+        const center = initialLat && initialLng ? [initialLat, initialLng] : [40.4168, -3.7038] // Madrid por defecto
+
+        const newMap = window.L.map(mapRef.current, {
+          center: center,
+          zoom: 13,
+          zoomControl: true,
+          attributionControl: true,
+        })
 
         // Agregar capa de tiles de OpenStreetMap
         window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-          maxZoom: 19
+          maxZoom: 19,
         }).addTo(newMap)
 
         // Crear marcador
         const newMarker = window.L.marker(center, {
-          draggable: true
+          draggable: true,
         }).addTo(newMap)
 
+        mapInstanceRef.current = newMap
+        markerInstanceRef.current = newMarker
+
         // Evento cuando se mueve el marcador
-        newMarker.on("dragend", function (e: any) {
+        newMarker.on("dragend", (e: any) => {
           const marker = e.target
           const position = marker.getLatLng()
           getAddressFromCoordinates(position.lat, position.lng)
         })
 
         // Click en el mapa para mover el marcador
-        newMap.on("click", function (e: any) {
+        newMap.on("click", (e: any) => {
           newMarker.setLatLng(e.latlng)
           getAddressFromCoordinates(e.latlng.lat, e.latlng.lng)
         })
 
-        setMap(newMap)
-        setMarker(newMarker)
-        setIsLoading(false)
-        console.log("Map initialized successfully")
+        setTimeout(() => {
+          newMap.invalidateSize()
+        }, 250)
 
+        const resizeObserver = new ResizeObserver(() => {
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.invalidateSize()
+          }
+        })
+        resizeObserver.observe(mapRef.current)
+
+        setIsLoading(false)
+        setError(null)
+        console.log("[v0] Map initialized successfully")
       } catch (error) {
-        console.error("Error initializing map:", error)
+        console.error("[v0] Error initializing map:", error)
+        setError("Error al inicializar el mapa")
         setIsLoading(false)
       }
     }
 
     loadLeaflet()
-
-    return () => {
-      if (map) {
-        map.remove()
-      }
-    }
-  }, [mapLoaded])
+  }, [initialLat, initialLng])
 
   const getAddressFromCoordinates = async (lat: number, lng: number) => {
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
+        {
+          headers: {
+            "User-Agent": "WorkTimeTracker/1.0",
+          },
+        },
       )
       const data = await response.json()
-      
+
       if (data.display_name) {
         onLocationSelect(lat, lng, data.display_name)
       } else {
@@ -141,17 +198,22 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
 
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`,
+        {
+          headers: {
+            "User-Agent": "WorkTimeTracker/1.0",
+          },
+        },
       )
       const data = await response.json()
-      
+
       if (data && data[0]) {
-        const lat = parseFloat(data[0].lat)
-        const lng = parseFloat(data[0].lon)
-        
-        if (map && marker) {
-          map.setView([lat, lng], 16)
-          marker.setLatLng([lat, lng])
+        const lat = Number.parseFloat(data[0].lat)
+        const lng = Number.parseFloat(data[0].lon)
+
+        if (mapInstanceRef.current && markerInstanceRef.current) {
+          mapInstanceRef.current.setView([lat, lng], 16)
+          markerInstanceRef.current.setLatLng([lat, lng])
           onLocationSelect(lat, lng, data[0].display_name)
         }
       } else {
@@ -175,10 +237,10 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       (position) => {
         const lat = position.coords.latitude
         const lng = position.coords.longitude
-        
-        if (map && marker) {
-          map.setView([lat, lng], 16)
-          marker.setLatLng([lat, lng])
+
+        if (mapInstanceRef.current && markerInstanceRef.current) {
+          mapInstanceRef.current.setView([lat, lng], 16)
+          markerInstanceRef.current.setLatLng([lat, lng])
           getAddressFromCoordinates(lat, lng)
         }
         setIsLoading(false)
@@ -186,7 +248,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       (error) => {
         console.error("Error getting current location:", error)
         let errorMessage = "Error al obtener la ubicación"
-        
+
         switch (error.code) {
           case error.PERMISSION_DENIED:
             errorMessage = "Permiso de ubicación denegado. Por favor, permite el acceso a la ubicación en tu navegador."
@@ -198,26 +260,27 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
             errorMessage = "Tiempo de espera agotado al obtener la ubicación."
             break
         }
-        
+
         alert(errorMessage)
         setIsLoading(false)
       },
       {
         enableHighAccuracy: true,
         timeout: 10000,
-        maximumAge: 60000
-      }
+        maximumAge: 60000,
+      },
     )
   }
 
-  if (isLoading) {
+  if (error) {
     return (
       <Card>
         <CardContent className="p-6 text-center">
           <div className="h-64 flex flex-col items-center justify-center space-y-3">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            <p className="text-sm text-gray-600">Cargando mapa...</p>
-            <p className="text-xs text-gray-500">Esto puede tomar unos segundos</p>
+            <p className="text-sm text-red-600">{error}</p>
+            <Button onClick={() => window.location.reload()} variant="outline" size="sm">
+              Reintentar
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -244,23 +307,28 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       </div>
 
       {/* Mapa */}
-      <Card>
-        <CardContent className="p-0">
-          <div 
+      <Card className="overflow-hidden border shadow-sm">
+        <CardContent className="p-0 relative h-[300px] w-full bg-gray-100">
+          {isLoading && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center z-10 bg-white/80 backdrop-blur-sm">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mb-2"></div>
+              <span className="text-sm text-gray-600">Cargando mapa...</span>
+            </div>
+          )}
+          <div
             ref={mapRef}
-            style={{ 
-              height: "300px", 
+            className="h-full w-full z-0"
+            style={{
+              height: "300px",
+              minHeight: "300px", // Enforce min-height
               width: "100%",
-              borderRadius: "7px",
-              WebkitUserSelect: "none",
-              userSelect: "none"
             }}
           />
         </CardContent>
       </Card>
-      
+
       <p className="text-xs text-gray-500 text-center">
-        💡 Haz click en el mapa o arrastra el marcador para seleccionar la ubicación exacta
+        Haz click en el mapa o arrastra el marcador para seleccionar la ubicación exacta
       </p>
     </div>
   )

@@ -4,18 +4,18 @@ Para que las notificaciones funcionen correctamente en segundo plano, necesitas 
 
 ## 1. Instalar el plugin
 
-\`\`\`bash
+```bash
 npm install @capacitor/local-notifications
 npx cap sync
-\`\`\`
+```
 
 ## 2. Configurar permisos en Android
 
 El `AndroidManifest.xml` ya debe tener el permiso `POST_NOTIFICATIONS`. Verifica que esté presente:
 
-\`\`\`xml
+```xml
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-\`\`\`
+```
 
 ## 3. Configurar icono de notificación (Opcional pero recomendado)
 
@@ -27,9 +27,9 @@ Para que las notificaciones se vean bien en Android, crea un icono de notificaci
 
 ## 4. Sincronizar y recompilar
 
-\`\`\`bash
+```bash
 npx cap sync android
-\`\`\`
+```
 
 Luego en Android Studio:
 - **Build > Clean Project**

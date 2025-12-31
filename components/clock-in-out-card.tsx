@@ -227,6 +227,20 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     setIsVerifyingLocation(true)
     try {
       let position
+
+      // Si no hay consentimiento, permitir fichar sin validación de ubicación
+      if (hasConsent === false) {
+        console.log("[v0] Sin consentimiento GPS - permitiendo fichaje sin validación de ubicación")
+        setValidationStatus({
+          distance: true,
+          schedule: true,
+          message: "Fichaje permitido sin verificación de ubicación (consentimiento GPS no otorgado)",
+        })
+        setIsVerifyingLocation(false)
+        return
+      }
+
+      // Intentar obtener ubicación GPS
       try {
         position = await getCurrentPosition()
       } catch (error) {
@@ -235,9 +249,22 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           schedule: false,
           message: "No se pudo obtener la ubicación. Verifica los permisos GPS.",
         })
+        setIsVerifyingLocation(false)
         return
       }
 
+      // Si position es null (no debería pasar aquí, pero por seguridad)
+      if (!position) {
+        setValidationStatus({
+          distance: false,
+          schedule: false,
+          message: "No se pudo obtener la ubicación GPS.",
+        })
+        setIsVerifyingLocation(false)
+        return
+      }
+
+      console.log("[v0] Buscando centros de trabajo cercanos con coordenadas:", position)
       const nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
       if (!nearestCenter) {
@@ -246,9 +273,11 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           schedule: false,
           message: "No hay centros de trabajo cercanos (verifica que existan centros activos con coordenadas GPS)",
         })
+        setIsVerifyingLocation(false)
         return
       }
 
+      console.log("[v0] Centro de trabajo más cercano encontrado:", nearestCenter)
       setWorkCenter(nearestCenter)
 
       const { data: profile } = await createClient().from("profiles").select("company_id").eq("id", userId).single()
@@ -262,6 +291,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
             schedule: false,
             message: `Hoy es festivo: ${holidayInfo.name}. No se puede fichar. Contacta con tu administrador si necesitas trabajar.`,
           })
+          setIsVerifyingLocation(false)
           return
         }
       }
@@ -334,10 +364,8 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const getCurrentPosition = async (): Promise<{ latitude: number; longitude: number } | null> => {
-    if (hasConsent === false) {
-      console.log("[v0] Usuario rechazó geolocalización, fichando sin coordenadas")
-      return null
-    }
+    // IMPORTANTE: Si no hay consentimiento, esto se maneja en checkScheduleAndLocation
+    // Esta función solo se llama cuando hay consentimiento
 
     try {
       if (Capacitor.isNativePlatform()) {
@@ -444,41 +472,44 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         return
       }
 
-      const position = hasConsent ? await getCurrentPosition() : null
-      console.log("[v0] Posición obtenida:", position ? "CON GPS" : "SIN GPS")
-
+      let position = null
       let nearestCenter = null
       let locationData = {}
 
-      if (position && hasConsent) {
-        nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
+      if (hasConsent) {
+        position = await getCurrentPosition()
+        console.log("[v0] Posición obtenida:", position ? "CON GPS" : "SIN GPS")
 
-        if (!nearestCenter) {
-          toast.error("No hay centros de trabajo cercanos")
-          setLoading(false)
-          return
-        }
+        if (position) {
+          nearestCenter = await findNearestWorkCenter(position.latitude, position.longitude)
 
-        const distance = calculateDistance(
-          position.latitude,
-          position.longitude,
-          nearestCenter.latitude,
-          nearestCenter.longitude,
-        )
+          if (!nearestCenter) {
+            toast.error("No hay centros de trabajo cercanos")
+            setLoading(false)
+            return
+          }
 
-        if (distance > nearestCenter.radius) {
-          toast.error(
-            `Estás a ${distance.toFixed(0)}m del centro. Debes estar dentro del radio permitido (${nearestCenter.radius}m).`,
+          const distance = calculateDistance(
+            position.latitude,
+            position.longitude,
+            nearestCenter.latitude,
+            nearestCenter.longitude,
           )
-          setLoading(false)
-          return
-        }
 
-        locationData = {
-          clock_in_latitude: position.latitude,
-          clock_in_longitude: position.longitude,
-          clock_in_address: await reverseGeocode(position.latitude, position.longitude),
-          work_center_id: nearestCenter.id,
+          if (distance > nearestCenter.radius) {
+            toast.error(
+              `Estás a ${distance.toFixed(0)}m del centro. Debes estar dentro del radio permitido (${nearestCenter.radius}m).`,
+            )
+            setLoading(false)
+            return
+          }
+
+          locationData = {
+            clock_in_latitude: position.latitude,
+            clock_in_longitude: position.longitude,
+            clock_in_address: await reverseGeocode(position.latitude, position.longitude),
+            work_center_id: nearestCenter.id,
+          }
         }
       } else {
         const supabase = createClient()

@@ -159,7 +159,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         center.latitude,
         center.longitude,
         "Radio:",
-        center.radius,
+        center.max_distance_meters,
       )
 
       if (!center.latitude || !center.longitude) {
@@ -168,9 +168,15 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       }
 
       const distance = calculateDistance(userLat, userLon, center.latitude, center.longitude)
-      console.log("[v0] Distancia calculada:", distance, "metros", "Dentro del radio?", distance <= center.radius)
+      console.log(
+        "[v0] Distancia calculada:",
+        distance,
+        "metros",
+        "Dentro del radio?",
+        distance <= center.max_distance_meters,
+      )
 
-      if (distance <= center.radius && distance < minDistance) {
+      if (distance <= center.max_distance_meters && distance < minDistance) {
         minDistance = distance
         nearestCenter = { ...center, distance }
         console.log("[v0] ✅ Nuevo centro más cercano encontrado:", center.name, "a", distance, "metros")
@@ -328,7 +334,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         }
       }
 
-      const isWithinDistance = nearestCenter.distance <= nearestCenter.radius
+      const isWithinDistance = nearestCenter.distance <= nearestCenter.max_distance_meters
 
       const now = new Date()
       const currentHour = now.getHours().toString().padStart(2, "0")
@@ -352,7 +358,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         setValidationStatus({
           distance: false,
           schedule: isWithinSchedule,
-          message: `Estás a ${Math.round(nearestCenter.distance)}m de ${nearestCenter.name}. Debes estar dentro del radio permitido (${nearestCenter.radius}m)`,
+          message: `Estás a ${Math.round(nearestCenter.distance)}m de ${nearestCenter.name}. Debes estar dentro del radio permitido (${nearestCenter.max_distance_meters}m)`,
         })
       } else if (!isWithinSchedule) {
         const scheduleMsg =
@@ -528,9 +534,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
             nearestCenter.longitude,
           )
 
-          if (distance > nearestCenter.radius) {
+          if (distance > nearestCenter.max_distance_meters) {
             toast.error(
-              `Estás a ${distance.toFixed(0)}m del centro. Debes estar dentro del radio permitido (${nearestCenter.radius}m).`,
+              `Estás a ${distance.toFixed(0)}m del centro. Debes estar dentro del radio permitido (${nearestCenter.max_distance_meters}m).`,
             )
             setLoading(false)
             return

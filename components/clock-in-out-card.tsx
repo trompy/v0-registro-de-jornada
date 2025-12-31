@@ -127,7 +127,12 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
     const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", userId).single()
 
-    if (!profile) return null
+    console.log("[v0] findNearestWorkCenter - Profile obtenido:", profile)
+
+    if (!profile) {
+      console.log("[v0] ❌ No se encontró perfil de usuario")
+      return null
+    }
 
     const { data: workCenters } = await supabase
       .from("work_centers")
@@ -135,20 +140,47 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       .eq("company_id", profile.company_id)
       .eq("is_active", true)
 
-    if (!workCenters || workCenters.length === 0) return null
+    console.log("[v0] Centros de trabajo encontrados:", workCenters?.length || 0)
+    console.log("[v0] Detalles de centros:", workCenters)
+
+    if (!workCenters || workCenters.length === 0) {
+      console.log("[v0] ❌ No hay centros de trabajo activos para esta empresa")
+      return null
+    }
 
     let nearestCenter = null
     let minDistance = Number.POSITIVE_INFINITY
 
     for (const center of workCenters) {
-      if (!center.latitude || !center.longitude) continue
+      console.log(
+        "[v0] Evaluando centro:",
+        center.name,
+        "Coordenadas:",
+        center.latitude,
+        center.longitude,
+        "Radio:",
+        center.radius,
+      )
+
+      if (!center.latitude || !center.longitude) {
+        console.log("[v0] ⚠️ Centro sin coordenadas GPS, saltando...")
+        continue
+      }
 
       const distance = calculateDistance(userLat, userLon, center.latitude, center.longitude)
+      console.log("[v0] Distancia calculada:", distance, "metros", "Dentro del radio?", distance <= center.radius)
 
       if (distance <= center.radius && distance < minDistance) {
         minDistance = distance
         nearestCenter = { ...center, distance }
+        console.log("[v0] ✅ Nuevo centro más cercano encontrado:", center.name, "a", distance, "metros")
       }
+    }
+
+    if (nearestCenter) {
+      console.log("[v0] 🎯 Centro final seleccionado:", nearestCenter.name, "a", nearestCenter.distance, "metros")
+    } else {
+      console.log("[v0] ❌ Ningún centro dentro del radio permitido")
     }
 
     return nearestCenter

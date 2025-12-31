@@ -611,7 +611,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
           company_id: companyId,
           clock_in_time: now.toISOString(),
           ...locationData,
-          status: "clocked_in",
           shift_type: shiftType,
           work_modality: workModality,
           hours_type: hoursType,

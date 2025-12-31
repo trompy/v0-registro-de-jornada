@@ -37,6 +37,7 @@ export default function EmployeePage() {
   const [activeRecord, setActiveRecord] = useState<any>(null)
   const [recentRecords, setRecentRecords] = useState<any[]>([])
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
+  const [consentRefreshKey, setConsentRefreshKey] = useState(0)
 
   const loadData = async () => {
     try {
@@ -155,6 +156,11 @@ export default function EmployeePage() {
     router.push("/login")
   }
 
+  const handleConsentChange = () => {
+    console.log("[v0] Consentimiento cambiado, refrescando ClockInOutCard")
+    setConsentRefreshKey((prev) => prev + 1)
+  }
+
   if (loading || companyLoading) {
     return (
       <div className="flex min-h-svh items-center justify-center">
@@ -174,7 +180,7 @@ export default function EmployeePage() {
             <AlertCircle className="h-8 w-8 text-red-600" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Perfil no encontrado</h1>
+            <h1 className="text-2xl font-bold text-white">Control de Horas</h1>
             <p className="mt-4 text-muted-foreground">
               No se encontró tu perfil en la base de datos. Tu cuenta puede haber sido eliminada.
             </p>
@@ -273,7 +279,12 @@ export default function EmployeePage() {
 
           <TabsContent value="clock" className="mt-4 sm:mt-6">
             <div className="flex flex-col gap-4 sm:gap-6">
-              <ClockInOutCard activeRecord={activeRecord} userId={user.id} onClockChange={handleRefresh} />
+              <ClockInOutCard
+                key={consentRefreshKey}
+                activeRecord={activeRecord}
+                userId={user.id}
+                onClockChange={handleRefresh}
+              />
 
               <AutoClockSettings userId={user.id} />
               {/* {user && profile && <NativeTrackingController userId={user.id} companyId={profile.company_id} />} */}
@@ -288,7 +299,7 @@ export default function EmployeePage() {
           </TabsContent>
 
           <TabsContent value="privacy" className="mt-4 sm:mt-6">
-            <PrivacySection userId={user.id} companyId={selectedCompanyId} />
+            <PrivacySection userId={user.id} companyId={selectedCompanyId} onConsentChange={handleConsentChange} />
           </TabsContent>
 
           <TabsContent value="settings" className="mt-4 sm:mt-6">

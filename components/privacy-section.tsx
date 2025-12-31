@@ -21,9 +21,10 @@ import { handleDownloadMyData } from "@/lib/data/download"
 interface PrivacySectionProps {
   userId: string
   companyId: string
+  onConsentChange?: () => void // Callback para notificar cambios
 }
 
-export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
+export function PrivacySection({ userId, companyId, onConsentChange }: PrivacySectionProps) {
   const [consentInfo, setConsentInfo] = useState<any>(null)
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -35,8 +36,9 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
   }, [userId, companyId])
 
   const fetchConsentInfo = async () => {
+    console.log("[v0] Fetching consent info for user:", userId, "company:", companyId)
     const supabase = createClient()
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("geolocation_consents")
       .select("*")
       .eq("user_id", userId)
@@ -44,6 +46,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
       .eq("valid", true)
       .single()
 
+    console.log("[v0] Consent info result:", { data, error })
     setConsentInfo(data)
   }
 
@@ -60,6 +63,11 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
   }
 
   const handleRevokeConsent = async () => {
+    if (!consentInfo?.consent_given) {
+      toast.error("No hay consentimiento activo para revocar")
+      return
+    }
+
     if (!confirm("¿Estás seguro de revocar el consentimiento? Podrás fichar pero sin verificación de ubicación.")) {
       return
     }
@@ -69,7 +77,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
       console.log("[v0] Revocando consentimiento para user:", userId, "company:", companyId)
       const supabase = createClient()
 
-      const { error } = await supabase
+      const { error: updateError } = await supabase
         .from("geolocation_consents")
         .update({
           valid: false,
@@ -79,9 +87,24 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
         .eq("company_id", companyId)
         .eq("valid", true)
 
-      if (error) {
-        console.error("[v0] Error al revocar:", error)
-        throw error
+      if (updateError) {
+        console.error("[v0] Error al invalidar consentimiento anterior:", updateError)
+        throw updateError
+      }
+
+      const { error: insertError } = await supabase.from("geolocation_consents").insert({
+        user_id: userId,
+        company_id: companyId,
+        consent_given: false,
+        consent_date: new Date().toISOString(),
+        consent_method: "app_interface",
+        valid: true,
+        consent_text: "Usuario revocó el consentimiento de geolocalización",
+      })
+
+      if (insertError) {
+        console.error("[v0] Error al crear registro de revocación:", insertError)
+        throw insertError
       }
 
       console.log("[v0] Consentimiento revocado exitosamente")
@@ -92,6 +115,10 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
 
       await fetchConsentInfo()
       await fetchAuditLogs()
+
+      if (onConsentChange) {
+        onConsentChange()
+      }
 
       console.log("[v0] Datos refrescados después de revocación")
     } catch (error) {
@@ -107,11 +134,16 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
     setShowConsentModal(true)
   }
 
-  const handleConsentModalClose = async () => {
-    console.log("[v0] Cerrando modal y refrescando datos")
+  const handleConsentModalClose = async (granted: boolean) => {
+    console.log("[v0] Cerrando modal, consentimiento otorgado:", granted)
     setShowConsentModal(false)
+
     await fetchConsentInfo()
     await fetchAuditLogs()
+
+    if (granted && onConsentChange) {
+      onConsentChange()
+    }
   }
 
   const handleDownload = async () => {
@@ -126,8 +158,8 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
         <GeolocationConsentModal
           userId={userId}
           companyId={companyId}
-          onConsentGranted={handleConsentModalClose}
-          onConsentDenied={handleConsentModalClose}
+          onConsentGranted={() => handleConsentModalClose(true)}
+          onConsentDenied={() => handleConsentModalClose(false)}
         />
       )}
 
@@ -140,7 +172,7 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
           <CardDescription>Gestiona tus datos personales y consentimientos según RGPD</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {consentInfo ? (
+          {consentInfo && consentInfo.consent_given === true ? (
             <div className="rounded-lg border border-green-200 bg-green-50 p-4">
               <div className="flex items-start gap-3">
                 <Shield className="h-5 w-5 text-green-600 flex-shrink-0 mt-0.5" />
@@ -175,8 +207,10 @@ export function PrivacySection({ userId, companyId }: PrivacySectionProps) {
                 <div className="flex-1">
                   <div className="font-semibold text-sm text-orange-900">Sin Consentimiento de Geolocalización</div>
                   <div className="mt-1 text-sm text-orange-700">
-                    No has otorgado consentimiento para geolocalización. Podrás fichar pero sin verificación de
-                    ubicación (sin GPS).
+                    {consentInfo && consentInfo.consent_given === false
+                      ? "Has rechazado el consentimiento de geolocalización."
+                      : "No has otorgado consentimiento para geolocalización."}{" "}
+                    Podrás fichar pero sin verificación de ubicación (sin GPS).
                   </div>
                   <Button variant="default" size="sm" onClick={handleGrantConsent} className="mt-3" disabled={loading}>
                     Otorgar Consentimiento

@@ -76,10 +76,10 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
     if (data && data.length > 0) {
       setHasConsent(data[0].consent_given)
-      console.log("[v0] Consentimiento encontrado:", data[0].consent_given)
+      console.log("[v0] Consentimiento encontrado:", data[0].consent_given ? "ACEPTADO" : "RECHAZADO")
     } else {
-      setHasConsent(false)
-      console.log("[v0] No se encontró consentimiento, estableciendo hasConsent=false")
+      setHasConsent(null)
+      console.log("[v0] No se encontró consentimiento, estableciendo hasConsent=null (sin verificar)")
     }
   }
 
@@ -114,6 +114,13 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       checkScheduleAndLocation()
     }
   }, [activeRecord, userId])
+
+  useEffect(() => {
+    console.log("[v0] ClockInOutCard montado/actualizado, verificando consentimiento")
+    if (companyId) {
+      checkGeolocationConsent(companyId)
+    }
+  }, [userId, companyId]) // Se ejecutará cuando el componente se re-monte por cambio de key
 
   const findNearestWorkCenter = async (userLat: number, userLon: number) => {
     const supabase = createClient()
@@ -421,8 +428,8 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   }
 
   const handleClockIn = async () => {
-    if (!userId || !companyId) {
-      toast.error("Datos de usuario no disponibles")
+    if (!companyId) {
+      toast.error("Error: No se ha seleccionado ninguna empresa")
       return
     }
 
@@ -430,7 +437,6 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     setLoading(true)
 
     try {
-      // Solo mostrar modal si es null (nunca verificado)
       if (hasConsent === null) {
         console.log("[v0] hasConsent es null, mostrando modal de consentimiento")
         setShowConsentModal(true)
@@ -439,6 +445,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       }
 
       const position = hasConsent ? await getCurrentPosition() : null
+      console.log("[v0] Posición obtenida:", position ? "CON GPS" : "SIN GPS")
 
       let nearestCenter = null
       let locationData = {}

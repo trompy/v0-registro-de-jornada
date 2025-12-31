@@ -39,7 +39,15 @@ export function GeolocationConsentModal({
 
     setLoading(true)
     try {
+      console.log("[v0] Usuario otorgando consentimiento...")
       const supabase = createClient()
+
+      await supabase
+        .from("geolocation_consents")
+        .update({ valid: false })
+        .eq("user_id", userId)
+        .eq("company_id", companyId)
+        .eq("valid", true)
 
       const { error } = await supabase.from("geolocation_consents").insert({
         user_id: userId,
@@ -59,10 +67,12 @@ export function GeolocationConsentModal({
         notes: "Usuario aceptó consentimiento desde la aplicación móvil",
       })
 
+      console.log("[v0] Consentimiento otorgado exitosamente")
+
       toast.success("Consentimiento registrado correctamente")
       onConsentGranted()
     } catch (error) {
-      console.error("Error guardando consentimiento:", error)
+      console.error("[v0] Error guardando consentimiento:", error)
       toast.error("Error al guardar el consentimiento")
     } finally {
       setLoading(false)
@@ -72,20 +82,23 @@ export function GeolocationConsentModal({
   const handleDeny = async () => {
     setLoading(true)
     try {
+      console.log("[v0] Usuario rechazando consentimiento...")
       const supabase = createClient()
 
-      // Registrar el rechazo en consentimientos
       const { error: consentError } = await supabase.from("geolocation_consents").insert({
         user_id: userId,
         company_id: companyId,
-        consent_given: false,
+        consent_given: false, // El usuario rechazó
         consent_date: new Date().toISOString(),
         consent_method: "app_interface",
-        valid: true,
+        valid: true, // Es un rechazo válido
         consent_text: "Usuario rechazó el consentimiento de geolocalización",
       })
 
-      if (consentError) throw consentError
+      if (consentError) {
+        console.error("[v0] Error al registrar rechazo:", consentError)
+        throw consentError
+      }
 
       // Auditar el rechazo
       await supabase.from("geolocation_consent_audit").insert({
@@ -94,13 +107,15 @@ export function GeolocationConsentModal({
         notes: "Usuario rechazó consentimiento de geolocalización desde la app",
       })
 
+      console.log("[v0] Rechazo registrado exitosamente")
+
       toast.info("Has rechazado el uso de geolocalización", {
         description: "Podrás fichar, pero sin verificación de ubicación.",
       })
 
       onConsentDenied()
     } catch (error) {
-      console.error("Error registrando rechazo:", error)
+      console.error("[v0] Error registrando rechazo:", error)
       toast.error("Error al registrar tu decisión")
     } finally {
       setLoading(false)

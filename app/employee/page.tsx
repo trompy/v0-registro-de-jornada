@@ -5,18 +5,18 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { ClockInOutCard } from "@/components/clock-in-out-card"
 import { RecentRecordsCard } from "@/components/recent-records-card"
-import { LogOut, Clock, RefreshCw, AlertCircle, Calendar, Settings, Shield } from "lucide-react"
+import { LogOut, Clock, RefreshCw, AlertCircle, Calendar, Settings, Shield, BarChart3 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AutoClockSettings } from "@/components/auto-clock-settings"
 import { SessionManager } from "@/components/session-manager"
 import { MissedClockInChecker } from "@/components/missed-clock-in-checker"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { VacationRequestsTab } from "@/components/employee/vacation-requests-tab"
+import { HoursSummaryTab } from "@/components/employee/hours-summary-tab"
 import { BackgroundTrackingInitializer } from "@/components/background-tracking-initializer"
 import { BatteryOptimizationGuide } from "@/components/battery-optimization-guide"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
-// import { NativeTrackingController } from "@/components/native-tracking-controller"
 import { AutoClockOutMonitor } from "@/components/auto-clock-out-monitor"
 import { ClockInReminder } from "@/components/clock-in-reminder"
 import { OnboardingPermissions } from "@/components/onboarding-permissions"
@@ -246,13 +246,20 @@ export default function EmployeePage() {
       {/* Main Content */}
       <main className="container mx-auto max-w-2xl px-3 py-6 sm:px-4 sm:py-8">
         <Tabs defaultValue="clock" className="w-full">
-          <TabsList className="grid w-full grid-cols-4 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
+          <TabsList className="grid w-full grid-cols-5 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
             <TabsTrigger
               value="clock"
               className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
             >
               <Clock className="h-5 w-5" />
               <span className="hidden sm:inline">Fichaje</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="hours"
+              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+            >
+              <BarChart3 className="h-5 w-5" />
+              <span className="hidden sm:inline">Horas</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacation"
@@ -292,6 +299,10 @@ export default function EmployeePage() {
 
               <RecentRecordsCard records={recentRecords} />
             </div>
+          </TabsContent>
+
+          <TabsContent value="hours" className="mt-4 sm:mt-6">
+            <HoursSummaryTab userId={user.id} companyId={selectedCompanyId} />
           </TabsContent>
 
           <TabsContent value="vacation" className="mt-4 sm:mt-6">

@@ -82,8 +82,10 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
     return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
   }
 
-  const formatHours = (hours: number | null) => {
-    if (!hours) return "En curso"
+  const formatHours = (hours: number | null, isActive = false) => {
+    if (isActive || hours === null || hours === 0) {
+      return "0h 0m"
+    }
     const h = Math.floor(hours)
     const m = Math.round((hours - h) * 60)
     return `${h}h ${m}m`
@@ -453,10 +455,14 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                     <div className="ml-4 flex flex-col items-end gap-1">
                       <Clock className="h-5 w-5 text-muted-foreground" />
                       <div className="font-mono text-lg font-bold">
-                        {formatHours(record.calculated_hours || record.total_hours)}
+                        {!record.clock_out_time ? (
+                          <span className="text-blue-600">En curso</span>
+                        ) : (
+                          formatHours(record.calculated_hours || record.total_hours, false)
+                        )}
                       </div>
                       {record.work_centers && (
-                        <div className="text-xs text-muted-foreground">{record.work_centers.name}</div>
+                        <div className="text-xs text-muted-foreground font-medium">{record.work_centers.name}</div>
                       )}
                     </div>
                   </div>

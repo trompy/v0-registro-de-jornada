@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Clock, Users, MapPin, CheckCircle, Play, Square, Download, CalendarIcon } from 'lucide-react'
+import { Clock, Users, MapPin, CheckCircle, Play, Square, Download, CalendarIcon } from "lucide-react"
 import { getCurrentUserCompany, getActiveEmployees } from "@/lib/employee-actions"
 
 interface TimeRecord {
@@ -175,13 +175,15 @@ export function ScheduleManagement() {
       const checkIn = new Date(record.check_in)
       const checkOut = new Date(now)
       const diffMs = checkOut.getTime() - checkIn.getTime()
-      const diffHours = Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100
+      const diffMinutes = Math.floor(diffMs / (1000 * 60))
+      const hours = Math.floor(diffMinutes / 60)
+      const minutes = diffMinutes % 60
 
       const { error } = await supabase
         .from("time_records")
         .update({
           clock_out_time: now,
-          total_hours: diffHours,
+          total_hours: diffMinutes / 60,
         })
         .eq("id", recordId)
 
@@ -261,6 +263,19 @@ export function ScheduleManagement() {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+  }
+
+  const calculateWorkedHours = (checkIn: string, checkOut: string | null) => {
+    if (!checkOut) return "En curso"
+
+    const start = new Date(checkIn)
+    const end = new Date(checkOut)
+    const diffMs = end.getTime() - start.getTime()
+    const diffMinutes = Math.floor(diffMs / (1000 * 60))
+    const hours = Math.floor(diffMinutes / 60)
+    const minutes = diffMinutes % 60
+
+    return `${hours}h ${minutes}m`
   }
 
   useEffect(() => {
@@ -436,7 +451,7 @@ export function ScheduleManagement() {
                       <div className="flex flex-wrap gap-4 mt-2 text-xs text-gray-600">
                         <div className="flex items-center gap-1">
                           <MapPin className="h-3 w-3" />
-                          <span>{record.work_center?.name}</span>
+                          <span className="font-medium">{record.work_center?.name || "Centro desconocido"}</span>
                         </div>
                         <div className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
@@ -448,11 +463,10 @@ export function ScheduleManagement() {
                             <span>Salida: {formatTime(record.check_out)}</span>
                           </div>
                         )}
-                        {record.total_hours && (
-                          <div className="flex items-center gap-1">
-                            <span>Total: {record.total_hours}h</span>
-                          </div>
-                        )}
+                        <div className="flex items-center gap-1 font-bold text-green-600">
+                          <Clock className="h-3 w-3" />
+                          <span>{calculateWorkedHours(record.check_in, record.check_out)}</span>
+                        </div>
                       </div>
                     </div>
                   </div>

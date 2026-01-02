@@ -20,6 +20,9 @@ import {
   MapPinOff,
 } from "lucide-react"
 import { exportToExcel, exportToPDF, exportToExcelXML } from "@/lib/export-utils"
+import { createClient } from "@/lib/supabase/client"
+import { TimeRecordWithTolerance } from "@/components/time-record-with-tolerance"
+import type { ToleranceSettings } from "@/lib/schedule-tolerance"
 
 interface TimeRecord {
   id: string
@@ -66,11 +69,48 @@ interface TimeRecordsTabProps {
 }
 
 export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
+  const supabase = createClient()
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedEmployee, setSelectedEmployee] = useState<string>("all")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
   const [isExporting, setIsExporting] = useState(false)
+  const [tolerance, setTolerance] = useState<ToleranceSettings>({
+    early_arrival_threshold: 15,
+    late_arrival_tolerance: 10,
+    early_departure_tolerance: 10,
+    late_departure_threshold: 30,
+    enabled: false,
+  })
+
+  useEffect(() => {
+    const loadToleranceSettings = async () => {
+      try {
+        const { data } = await supabase
+          .from("schedule_tolerance_settings")
+          .select("*")
+          .eq("company_id", records[0]?.work_centers?.company_id || "")
+          .is("work_center_id", null)
+          .single()
+
+        if (data) {
+          setTolerance({
+            early_arrival_threshold: data.early_arrival_threshold || 15,
+            late_arrival_tolerance: data.late_arrival_tolerance || 10,
+            early_departure_tolerance: data.early_departure_tolerance || 10,
+            late_departure_threshold: data.late_departure_threshold || 30,
+            enabled: data.enabled ?? false,
+          })
+        }
+      } catch (err) {
+        console.log("[v0] No tolerance settings found, using defaults")
+      }
+    }
+
+    if (records.length > 0) {
+      loadToleranceSettings()
+    }
+  }, [records])
 
   const formatLocalDate = (dateString: string) => {
     const date = new Date(dateString)
@@ -92,12 +132,10 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
   }
 
   const filteredRecords = records.filter((record) => {
-    // Filter by employee
     if (selectedEmployee !== "all" && record.user_id !== selectedEmployee) {
       return false
     }
 
-    // Filter by search term (name or email)
     if (searchTerm) {
       const searchLower = searchTerm.toLowerCase()
       const matchesName = record.profiles.full_name.toLowerCase().includes(searchLower)
@@ -107,7 +145,6 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
       }
     }
 
-    // Filter by date range
     if (dateFrom) {
       const recordDate = new Date(record.clock_in_time)
       const fromDate = new Date(dateFrom)
@@ -219,16 +256,14 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
 
   const getShiftTime = (record: TimeRecord, isClockIn: boolean) => {
     if (record.scheduled_shift_start && record.scheduled_shift_end) {
-      // Si el registro tiene horarios guardados, usarlos
       if (isClockIn) {
-        return record.scheduled_shift_start.slice(0, 5) // HH:MM
+        return record.scheduled_shift_start.slice(0, 5)
       } else {
         if (!record.clock_out_time) return "En curso"
         return record.scheduled_shift_end.slice(0, 5)
       }
     }
 
-    // Fallback: si no hay horarios guardados, mostrar hora real
     return isClockIn
       ? formatLocalTime(record.clock_in_time)
       : record.clock_out_time
@@ -236,11 +271,8 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
         : "En curso"
   }
 
-  useEffect(() => {}, [records.length, employees.length, selectedEmployee, filteredRecords.length, isExporting])
-
   return (
     <div className="space-y-6">
-      {/* Filters */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -352,7 +384,6 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
         </CardContent>
       </Card>
 
-      {/* Summary */}
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-3">
@@ -374,7 +405,6 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
         </Card>
       </div>
 
-      {/* Records List */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -415,12 +445,17 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                         <Calendar className="h-4 w-4 text-muted-foreground" />
                         {formatLocalDate(record.clock_in_time)}
                       </div>
+                      <TimeRecordWithTolerance
+                        clockInTime={new Date(record.clock_in_time)}
+                        clockOutTime={record.clock_out_time ? new Date(record.clock_out_time) : null}
+                        scheduledStart={record.scheduled_shift_start}
+                        scheduledEnd={record.scheduled_shift_end}
+                        tolerance={tolerance}
+                        showIcon={false}
+                      />
                       <div className="grid gap-4 md:grid-cols-2">
                         <div className="space-y-2">
-                          <div className="text-xs font-medium text-muted-foreground">Entrada</div>
-                          <div className="font-mono text-sm font-semibold text-green-600">
-                            {getShiftTime(record, true)}
-                          </div>
+                          <div className="text-xs font-medium text-muted-foreground">Dirección Entrada</div>
                           {record.clock_in_address && record.geolocation_consent_given !== false ? (
                             <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
                               <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />
@@ -434,10 +469,7 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                           )}
                         </div>
                         <div className="space-y-2">
-                          <div className="text-xs font-medium text-muted-foreground">Salida</div>
-                          <div className="font-mono text-sm font-semibold text-orange-600">
-                            {getShiftTime(record, false)}
-                          </div>
+                          <div className="text-xs font-medium text-muted-foreground">Dirección Salida</div>
                           {record.clock_out_address && record.geolocation_consent_given !== false ? (
                             <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
                               <MapPin className="mt-0.5 h-3 w-3 flex-shrink-0" />

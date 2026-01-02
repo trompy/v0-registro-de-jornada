@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { ClockInOutCard } from "@/components/clock-in-out-card"
 import { RecentRecordsCard } from "@/components/recent-records-card"
-import { LogOut, Clock, RefreshCw, AlertCircle, Calendar, Settings, Shield, BarChart3 } from "lucide-react"
+import { LogOut, Clock, RefreshCw, Calendar, Settings, Shield, BarChart3, FileEdit } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AutoClockSettings } from "@/components/auto-clock-settings"
 import { SessionManager } from "@/components/session-manager"
@@ -26,6 +26,10 @@ import { FCMTokenManager } from "@/components/fcm-token-manager"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
 import { Capacitor } from "@capacitor/core"
 import { PrivacySection } from "@/components/privacy-section"
+import { CorrectionRequestForm } from "@/components/employee/correction-request-form"
+import { CorrectionRequestsList } from "@/components/employee/correction-requests-list"
+import { ComprehensiveReminderSystem } from "@/components/comprehensive-reminder-system"
+import { MissedClockInReminder } from "@/components/missed-clock-in-reminder"
 
 export default function EmployeePage() {
   const router = useRouter()
@@ -38,6 +42,7 @@ export default function EmployeePage() {
   const [recentRecords, setRecentRecords] = useState<any[]>([])
   const { selectedCompanyId, isLoading: companyLoading } = useCompany()
   const [consentRefreshKey, setConsentRefreshKey] = useState(0)
+  const [correctionRefreshTrigger, setCorrectionRefreshTrigger] = useState(0)
 
   const loadData = async () => {
     try {
@@ -161,6 +166,10 @@ export default function EmployeePage() {
     setConsentRefreshKey((prev) => prev + 1)
   }
 
+  const handleCorrectionSuccess = () => {
+    setCorrectionRefreshTrigger((prev) => prev + 1)
+  }
+
   if (loading || companyLoading) {
     return (
       <div className="flex min-h-svh items-center justify-center">
@@ -177,7 +186,7 @@ export default function EmployeePage() {
       <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-red-50 via-background to-orange-50 p-6">
         <div className="w-full max-w-md space-y-6 text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/20 backdrop-blur-sm">
-            <AlertCircle className="h-8 w-8 text-red-600" />
+            <Clock className="h-8 w-8 text-white" />
           </div>
           <div>
             <h1 className="text-2xl font-bold text-white">Control de Horas</h1>
@@ -207,6 +216,9 @@ export default function EmployeePage() {
       )}
       {user && selectedCompanyId && <ClockInReminder userId={user.id} companyId={selectedCompanyId} />}
       {user && selectedCompanyId && <WhatsAppReminderMonitor userId={user.id} companyId={selectedCompanyId} />}
+
+      {user && selectedCompanyId && <ComprehensiveReminderSystem userId={user.id} companyId={selectedCompanyId} />}
+      {user && selectedCompanyId && <MissedClockInReminder userId={user.id} companyId={selectedCompanyId} />}
 
       {/* Header */}
       <header className="border-b bg-gradient-to-r from-blue-600 to-cyan-500 shadow-lg">
@@ -246,7 +258,7 @@ export default function EmployeePage() {
       {/* Main Content */}
       <main className="container mx-auto max-w-2xl px-3 py-6 sm:px-4 sm:py-8">
         <Tabs defaultValue="clock" className="w-full">
-          <TabsList className="grid w-full grid-cols-5 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
+          <TabsList className="grid w-full grid-cols-6 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
             <TabsTrigger
               value="clock"
               className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
@@ -260,6 +272,13 @@ export default function EmployeePage() {
             >
               <BarChart3 className="h-5 w-5" />
               <span className="hidden sm:inline">Horas</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="corrections"
+              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+            >
+              <FileEdit className="h-5 w-5" />
+              <span className="hidden sm:inline">Correcciones</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacation"
@@ -303,6 +322,24 @@ export default function EmployeePage() {
 
           <TabsContent value="hours" className="mt-4 sm:mt-6">
             <HoursSummaryTab userId={user.id} companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="corrections" className="mt-4 sm:mt-6">
+            <div className="space-y-6">
+              <CorrectionRequestForm
+                userId={user.id}
+                companyId={selectedCompanyId}
+                onSuccess={handleCorrectionSuccess}
+              />
+              <div>
+                <h3 className="text-lg font-semibold mb-3">Mis Solicitudes</h3>
+                <CorrectionRequestsList
+                  userId={user.id}
+                  companyId={selectedCompanyId}
+                  refreshTrigger={correctionRefreshTrigger}
+                />
+              </div>
+            </div>
           </TabsContent>
 
           <TabsContent value="vacation" className="mt-4 sm:mt-6">

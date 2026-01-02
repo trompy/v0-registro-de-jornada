@@ -6,7 +6,23 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserX, Users, Building2, LogOut, Plus, Clock, Calendar, BarChart3, MapPin, Menu, X, User } from "lucide-react"
+import {
+  UserX,
+  Users,
+  Building2,
+  LogOut,
+  Plus,
+  Clock,
+  Calendar,
+  BarChart3,
+  MapPin,
+  Menu,
+  X,
+  FileEdit,
+  Settings,
+  DollarSign,
+  Shield,
+} from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
 import { WorkCentersTab } from "@/components/admin/work-centers-tab"
 import { ManualEmployeeForm } from "@/components/manual-employee-form"
@@ -20,7 +36,11 @@ import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { Capacitor } from "@capacitor/core"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
 import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
-import { ProfileTab } from "@/components/admin/profile-tab" // Import ProfileTab
+import { CorrectionRequestsReviewTab } from "@/components/admin/correction-requests-review-tab"
+import { ToleranceSettingsTab } from "@/components/admin/tolerance-settings-tab"
+import { OvertimeManagementTab } from "@/components/admin/overtime-management-tab"
+import { OvertimePolicySettings } from "@/components/admin/overtime-policy-settings"
+import { AuditLogPanel } from "@/components/admin/audit-log-panel"
 import { useRouter } from "next/navigation"
 
 console.log("[v0] Admin page - Platform detection:", {
@@ -450,6 +470,50 @@ export default function AdminPage() {
               Registros
             </Button>
             <Button
+              variant={activeTab === "overtime" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("overtime")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <DollarSign className="h-4 w-4 mr-2" />
+              H. Extras
+            </Button>
+            <Button
+              variant={activeTab === "corrections" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("corrections")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <FileEdit className="h-4 w-4 mr-2" />
+              Correcciones
+            </Button>
+            <Button
+              variant={activeTab === "tolerance" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("tolerance")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <Settings className="h-4 w-4 mr-2" />
+              Tolerancia
+            </Button>
+            <Button
+              variant={activeTab === "audit" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("audit")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <Shield className="h-4 w-4 mr-2" />
+              Auditoría
+            </Button>
+            <Button
               variant={activeTab === "company" ? "default" : "ghost"}
               className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
               onClick={() => {
@@ -459,17 +523,6 @@ export default function AdminPage() {
             >
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
-            </Button>
-            <Button
-              variant={activeTab === "profile" ? "default" : "ghost"}
-              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
-              onClick={() => {
-                setActiveTab("profile")
-                setMobileMenuOpen(false)
-              }}
-            >
-              <User className="h-4 w-4 mr-2" />
-              Perfil
             </Button>
           </div>
         </div>
@@ -483,7 +536,7 @@ export default function AdminPage() {
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-8 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          <TabsList className="grid w-full grid-cols-11 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -533,20 +586,44 @@ export default function AdminPage() {
               <span className="sm:hidden text-[10px]">Reg.</span>
             </TabsTrigger>
             <TabsTrigger
+              value="overtime"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <DollarSign className="h-5 w-5" />
+              <span className="hidden sm:inline">H. Extras</span>
+              <span className="sm:hidden text-[10px]">Ext.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="corrections"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <FileEdit className="h-5 w-5" />
+              <span className="hidden sm:inline">Correcciones</span>
+              <span className="sm:hidden text-[10px]">Corr.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="tolerance"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <Settings className="h-5 w-5" />
+              <span className="hidden sm:inline">Tolerancia</span>
+              <span className="sm:hidden text-[10px]">Tol.</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="audit"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <Shield className="h-5 w-5" />
+              <span className="hidden sm:inline">Auditoría</span>
+              <span className="sm:hidden text-[10px]">Aud.</span>
+            </TabsTrigger>
+            <TabsTrigger
               value="company"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
             >
               <Building2 className="h-5 w-5" />
               <span className="hidden sm:inline">Empresa</span>
               <span className="sm:hidden text-[10px]">Emp.</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="profile"
-              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
-            >
-              <User className="h-5 w-5" />
-              <span className="hidden sm:inline">Perfil</span>
-              <span className="sm:hidden text-[10px]">Perf.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -818,12 +895,37 @@ export default function AdminPage() {
             <TimeRecordsTab records={timeRecords} employees={employees} />
           </TabsContent>
 
-          <TabsContent value="company" className="space-y-6 mt-6">
-            <CompanyManagementTab companyId={selectedCompanyId} />
+          <TabsContent value="overtime" className="space-y-6 mt-6">
+            <Tabs defaultValue="management">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="management">Gestión de H. Extras</TabsTrigger>
+                <TabsTrigger value="policy">Configuración de Política</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="management" className="mt-4">
+                <OvertimeManagementTab companyId={selectedCompanyId} adminId={adminId} />
+              </TabsContent>
+
+              <TabsContent value="policy" className="mt-4">
+                <OvertimePolicySettings companyId={selectedCompanyId} />
+              </TabsContent>
+            </Tabs>
           </TabsContent>
 
-          <TabsContent value="profile" className="space-y-6 mt-6">
-            <ProfileTab userId={adminId} />
+          <TabsContent value="corrections" className="space-y-6 mt-6">
+            <CorrectionRequestsReviewTab companyId={selectedCompanyId} adminId={adminId} />
+          </TabsContent>
+
+          <TabsContent value="tolerance" className="space-y-6 mt-6">
+            <ToleranceSettingsTab companyId={selectedCompanyId} adminId={adminId} />
+          </TabsContent>
+
+          <TabsContent value="audit" className="space-y-6 mt-6">
+            <AuditLogPanel companyId={selectedCompanyId} />
+          </TabsContent>
+
+          <TabsContent value="company" className="space-y-6 mt-6">
+            <CompanyManagementTab companyId={selectedCompanyId} />
           </TabsContent>
         </Tabs>
       </div>

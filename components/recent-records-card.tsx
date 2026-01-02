@@ -1,6 +1,12 @@
+"use client"
+
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Clock, MapPin, Calendar, Building2 } from "lucide-react"
 import { formatLocalDate, formatLocalTime } from "@/lib/timezone-utils"
+import { TimeRecordWithTolerance } from "@/components/time-record-with-tolerance"
+import { useEffect, useState } from "react"
+import { createClient } from "@/lib/supabase/client"
+import type { ToleranceSettings } from "@/lib/schedule-tolerance"
 
 interface TimeRecord {
   id: string
@@ -20,6 +26,51 @@ interface RecentRecordsCardProps {
 }
 
 export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
+  const supabase = createClient()
+  const [tolerance, setTolerance] = useState<ToleranceSettings>({
+    early_arrival_threshold: 15,
+    late_arrival_tolerance: 10,
+    early_departure_tolerance: 10,
+    late_departure_threshold: 30,
+    enabled: false,
+  })
+
+  useEffect(() => {
+    const loadToleranceSettings = async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
+        if (!user) return
+
+        const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", user.id).single()
+
+        if (!profile) return
+
+        const { data } = await supabase
+          .from("schedule_tolerance_settings")
+          .select("*")
+          .eq("company_id", profile.company_id)
+          .is("work_center_id", null)
+          .single()
+
+        if (data) {
+          setTolerance({
+            early_arrival_threshold: data.early_arrival_threshold || 15,
+            late_arrival_tolerance: data.late_arrival_tolerance || 10,
+            early_departure_tolerance: data.early_departure_tolerance || 10,
+            late_departure_threshold: data.late_departure_threshold || 30,
+            enabled: data.enabled ?? false,
+          })
+        }
+      } catch (err) {
+        console.log("[v0] No tolerance settings found")
+      }
+    }
+
+    loadToleranceSettings()
+  }, [])
+
   const formatDate = (dateString: string) => {
     return formatLocalDate(dateString)
   }
@@ -67,20 +118,16 @@ export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
                           <span className="truncate">{record.work_centers.name}</span>
                         </div>
                       )}
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div>
-                          <div className="text-[10px] text-muted-foreground">Entrada</div>
-                          <div className="font-mono text-xs font-semibold text-green-600">
-                            {formatTime(record.clock_in_time)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-muted-foreground">Salida</div>
-                          <div className="font-mono text-xs font-semibold text-orange-600">
-                            {record.clock_out_time ? formatTime(record.clock_out_time) : "En curso"}
-                          </div>
-                        </div>
-                      </div>
+
+                      <TimeRecordWithTolerance
+                        clockInTime={new Date(record.clock_in_time)}
+                        clockOutTime={record.clock_out_time ? new Date(record.clock_out_time) : null}
+                        scheduledStart={null}
+                        scheduledEnd={null}
+                        tolerance={tolerance}
+                        showIcon={false}
+                      />
+
                       {record.clock_in_address && (
                         <div className="flex items-start gap-1 text-[10px] text-muted-foreground">
                           <MapPin className="mt-0.5 h-2.5 w-2.5 flex-shrink-0" />

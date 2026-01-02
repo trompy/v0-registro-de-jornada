@@ -25,14 +25,29 @@ export function CorrectionRequestsList({ userId, companyId, refreshTrigger }: Co
         .from("time_record_correction_requests")
         .select(`
           *,
-          work_center:requested_work_center_id(name),
-          reviewer:reviewed_by(full_name)
+          work_center:work_centers!requested_work_center_id(name)
         `)
         .eq("user_id", userId)
         .eq("company_id", companyId)
         .order("created_at", { ascending: false })
 
       if (error) throw error
+
+      if (data && data.length > 0) {
+        const reviewerIds = data.filter((req) => req.reviewed_by).map((req) => req.reviewed_by)
+
+        if (reviewerIds.length > 0) {
+          const { data: reviewers } = await supabase.from("profiles").select("id, full_name").in("id", reviewerIds)
+
+          const reviewerMap = new Map(reviewers?.map((r) => [r.id, r]) || [])
+          data.forEach((req) => {
+            if (req.reviewed_by) {
+              req.reviewer = reviewerMap.get(req.reviewed_by)
+            }
+          })
+        }
+      }
+
       setRequests(data || [])
     } catch (err) {
       console.error("[v0] Error cargando solicitudes:", err)

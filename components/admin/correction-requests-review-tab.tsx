@@ -40,16 +40,10 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
   const loadRequests = async () => {
     try {
       setLoading(true)
+
       let query = supabase
         .from("time_record_correction_requests")
-        .select(
-          `
-          *,
-          employee:user_id(full_name, email),
-          work_center:requested_work_center_id(name),
-          reviewer:reviewed_by(full_name)
-        `,
-        )
+        .select("*")
         .eq("company_id", companyId)
         .order("created_at", { ascending: false })
 
@@ -57,10 +51,42 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
         query = query.eq("status", "pending")
       }
 
-      const { data, error } = await query
+      const { data: requestsData, error } = await query
 
       if (error) throw error
-      setRequests(data || [])
+
+      // Fetch employee and reviewer profiles separately
+      const userIds = new Set<string>()
+      requestsData?.forEach((req) => {
+        if (req.user_id) userIds.add(req.user_id)
+        if (req.reviewed_by) userIds.add(req.reviewed_by)
+      })
+
+      const { data: profilesData } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", Array.from(userIds))
+
+      const profilesMap = new Map(profilesData?.map((p) => [p.id, p]) || [])
+
+      // Fetch work centers
+      const workCenterIds = requestsData?.map((r) => r.requested_work_center_id).filter(Boolean)
+      const { data: workCentersData } = await supabase
+        .from("work_centers")
+        .select("id, name")
+        .in("id", workCenterIds || [])
+
+      const workCentersMap = new Map(workCentersData?.map((wc) => [wc.id, wc]) || [])
+
+      // Merge data
+      const enrichedRequests = requestsData?.map((request) => ({
+        ...request,
+        employee: profilesMap.get(request.user_id),
+        reviewer: request.reviewed_by ? profilesMap.get(request.reviewed_by) : null,
+        work_center: request.requested_work_center_id ? workCentersMap.get(request.requested_work_center_id) : null,
+      }))
+
+      setRequests(enrichedRequests || [])
     } catch (err) {
       console.error("[v0] Error cargando solicitudes:", err)
     } finally {

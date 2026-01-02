@@ -61,24 +61,37 @@ export function OvertimeManagementTab({ companyId, adminId }: OvertimeManagement
 
       setPolicy(policyData)
 
-      // Cargar registros de horas extras
+      // Cargar registros de horas extras sin la relación directa
       const { data: records, error } = await supabase
         .from("overtime_records")
-        .select(
-          `
-          *,
-          profiles:user_id (full_name, email)
-        `,
-        )
+        .select("*")
         .eq("company_id", companyId)
         .order("date", { ascending: false })
 
       if (error) throw error
 
-      const typedRecords = (records || []) as OvertimeRecord[]
-      setOvertimeRecords(typedRecords)
-      setPendingRecords(typedRecords.filter((r) => r.status === "pending"))
-      setApprovedRecords(typedRecords.filter((r) => r.status === "approved"))
+      // Obtener información de los usuarios desde profiles
+      if (records && records.length > 0) {
+        const userIds = [...new Set(records.map((r) => r.user_id))]
+        const { data: profiles } = await supabase.from("profiles").select("id, full_name, email").in("id", userIds)
+
+        // Combinar los datos
+        const recordsWithProfiles = records.map((record) => ({
+          ...record,
+          profiles: profiles?.find((p) => p.id === record.user_id) || {
+            full_name: "Usuario desconocido",
+            email: "",
+          },
+        }))
+
+        setOvertimeRecords(recordsWithProfiles as OvertimeRecord[])
+        setPendingRecords(recordsWithProfiles.filter((r) => r.status === "pending") as OvertimeRecord[])
+        setApprovedRecords(recordsWithProfiles.filter((r) => r.status === "approved") as OvertimeRecord[])
+      } else {
+        setOvertimeRecords([])
+        setPendingRecords([])
+        setApprovedRecords([])
+      }
     } catch (error) {
       console.error("[v0] Error cargando datos de horas extras:", error)
     } finally {

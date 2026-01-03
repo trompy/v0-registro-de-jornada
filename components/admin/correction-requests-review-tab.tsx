@@ -115,6 +115,21 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
     try {
       // Si se aprueba, crear el registro de tiempo corregido
       if (dialogAction === "approve") {
+        let calculatedHours = 0
+        let totalHours = 0
+
+        if (selectedRequest.requested_clock_in_time && selectedRequest.requested_clock_out_time) {
+          const clockIn = new Date(selectedRequest.requested_clock_in_time)
+          const clockOut = new Date(selectedRequest.requested_clock_out_time)
+          const diffMs = clockOut.getTime() - clockIn.getTime()
+          const totalMinutes = Math.floor(diffMs / 60000)
+          const breakMinutes = selectedRequest.requested_break_minutes || 0
+          const workedMinutes = totalMinutes - breakMinutes
+
+          calculatedHours = Math.max(0, workedMinutes / 60)
+          totalHours = calculatedHours
+        }
+
         const { error: insertError } = await supabase.from("time_records").insert({
           user_id: selectedRequest.user_id,
           company_id: selectedRequest.company_id,
@@ -125,6 +140,8 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
           break_minutes: selectedRequest.requested_break_minutes || 0,
           hours_type: "ordinarias",
           notes: `Corrección aprobada: ${selectedRequest.reason}`,
+          calculated_hours: calculatedHours,
+          total_hours: totalHours,
           // Geolocation fields required - using 0,0 for manual corrections
           clock_in_latitude: 0,
           clock_in_longitude: 0,

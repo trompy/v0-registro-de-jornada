@@ -82,64 +82,127 @@ export function AuditLogPanel({ companyId }: AuditLogPanelProps) {
         earlyDepartures: 0,
       })
 
-      // Actividad reciente (último mes)
-      const oneMonthAgo = new Date()
-      oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1)
+      const startDate = dateFrom
+        ? new Date(dateFrom)
+        : (() => {
+            const date = new Date()
+            date.setMonth(date.getMonth() - 1)
+            return date
+          })()
+
+      const endDate = dateTo ? new Date(dateTo) : new Date()
+      endDate.setHours(23, 59, 59, 999) // Incluir todo el día final
+
+      console.log("[v0] Cargando actividad reciente desde:", startDate.toISOString(), "hasta:", endDate.toISOString())
 
       const activities = []
 
       // Correcciones recientes
-      const { data: corrections } = await supabase
+      const correctionsQuery = supabase
         .from("correction_requests")
-        .select(
-          `
-          *,
-          profiles:user_id (full_name)
-        `,
-        )
+        .select("*")
         .eq("company_id", companyId)
-        .gte("created_at", oneMonthAgo.toISOString())
+        .gte("created_at", startDate.toISOString())
+        .lte("created_at", endDate.toISOString())
         .order("created_at", { ascending: false })
-        .limit(10)
+        .limit(20)
+
+      const { data: corrections } = await correctionsQuery
+
+      // Obtener perfiles de usuarios de correcciones
+      const correctionUserIds = corrections?.map((c) => c.user_id).filter(Boolean) || []
+      const { data: correctionProfiles } =
+        correctionUserIds.length > 0
+          ? await supabase.from("profiles").select("id, full_name").in("id", correctionUserIds)
+          : { data: [] }
+
+      const correctionProfileMap = new Map(correctionProfiles?.map((p) => [p.id, p]) || [])
 
       corrections?.forEach((correction) => {
+        const profile = correctionProfileMap.get(correction.user_id)
         activities.push({
           type: "correction",
           status: correction.status,
-          user: correction.profiles?.full_name || "Usuario",
+          user: profile?.full_name || "Usuario",
           date: correction.created_at,
           description: `Solicitud de corrección de fichaje`,
         })
       })
 
       // Horas extras recientes
-      const { data: overtime } = await supabase
+      const overtimeQuery = supabase
         .from("overtime_records")
-        .select(
-          `
-          *,
-          profiles:user_id (full_name)
-        `,
-        )
+        .select("*")
         .eq("company_id", companyId)
-        .gte("created_at", oneMonthAgo.toISOString())
+        .gte("created_at", startDate.toISOString())
+        .lte("created_at", endDate.toISOString())
         .order("created_at", { ascending: false })
-        .limit(10)
+        .limit(20)
+
+      const { data: overtime } = await overtimeQuery
+
+      // Obtener perfiles de usuarios de horas extras
+      const overtimeUserIds = overtime?.map((o) => o.user_id).filter(Boolean) || []
+      const { data: overtimeProfiles } =
+        overtimeUserIds.length > 0
+          ? await supabase.from("profiles").select("id, full_name").in("id", overtimeUserIds)
+          : { data: [] }
+
+      const overtimeProfileMap = new Map(overtimeProfiles?.map((p) => [p.id, p]) || [])
 
       overtime?.forEach((ot) => {
+        const profile = overtimeProfileMap.get(ot.user_id)
         activities.push({
           type: "overtime",
           status: ot.status,
-          user: ot.profiles?.full_name || "Usuario",
+          user: profile?.full_name || "Usuario",
           date: ot.created_at,
           description: `${ot.overtime_hours.toFixed(1)}h extras trabajadas`,
         })
       })
 
+      const timeRecordsQuery = supabase
+        .from("time_records")
+        .select("*")
+        .eq("company_id", companyId)
+        .gte("created_at", startDate.toISOString())
+        .lte("created_at", endDate.toISOString())
+        .order("created_at", { ascending: false })
+        .limit(20)
+
+      const { data: timeRecords } = await timeRecordsQuery
+
+      // Obtener perfiles de usuarios de fichajes
+      const timeRecordUserIds = timeRecords?.map((tr) => tr.user_id).filter(Boolean) || []
+      const { data: timeRecordProfiles } =
+        timeRecordUserIds.length > 0
+          ? await supabase.from("profiles").select("id, full_name").in("id", timeRecordUserIds)
+          : { data: [] }
+
+      const timeRecordProfileMap = new Map(timeRecordProfiles?.map((p) => [p.id, p]) || [])
+
+      timeRecords?.forEach((record) => {
+        const profile = timeRecordProfileMap.get(record.user_id)
+        const type = record.clock_out_time ? "clock_out" : "clock_in"
+        const description = record.clock_out_time
+          ? `Fichaje de salida ${new Date(record.clock_out_time).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
+          : `Fichaje de entrada ${new Date(record.clock_in_time).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
+
+        activities.push({
+          type,
+          status: "completed",
+          user: profile?.full_name || "Usuario",
+          date: record.clock_out_time || record.clock_in_time,
+          description,
+        })
+      })
+
+      console.log("[v0] Total actividades cargadas:", activities.length)
+
       // Ordenar por fecha
       activities.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-      setRecentActivities(activities.slice(0, 20))
+      setRecentActivities(activities.slice(0, 30))
     } catch (error) {
       console.error("[v0] Error cargando datos de auditoría:", error)
     } finally {
@@ -171,6 +234,10 @@ export function AuditLogPanel({ companyId }: AuditLogPanelProps) {
         return <DollarSign className="h-4 w-4" />
       case "vacation":
         return <Calendar className="h-4 w-4" />
+      case "clock_in":
+        return <Clock className="h-4 w-4 text-green-600" />
+      case "clock_out":
+        return <Clock className="h-4 w-4 text-blue-600" />
       default:
         return <Clock className="h-4 w-4" />
     }
@@ -197,6 +264,13 @@ export function AuditLogPanel({ companyId }: AuditLogPanelProps) {
           <Badge variant="outline" className="bg-yellow-50 text-yellow-800 border-yellow-200">
             <Clock className="h-3 w-3 mr-1" />
             Pendiente
+          </Badge>
+        )
+      case "completed":
+        return (
+          <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-200">
+            <CheckCircle className="h-3 w-3 mr-1" />
+            Completado
           </Badge>
         )
       default:

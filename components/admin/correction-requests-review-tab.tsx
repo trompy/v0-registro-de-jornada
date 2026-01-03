@@ -125,6 +125,14 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
           break_minutes: selectedRequest.requested_break_minutes || 0,
           hours_type: "ordinarias",
           notes: `Corrección aprobada: ${selectedRequest.reason}`,
+          // Geolocation fields required - using 0,0 for manual corrections
+          clock_in_latitude: 0,
+          clock_in_longitude: 0,
+          clock_out_latitude: selectedRequest.requested_clock_out_time ? 0 : null,
+          clock_out_longitude: selectedRequest.requested_clock_out_time ? 0 : null,
+          // Geolocation consent - marking as N/A for manual entries
+          geolocation_consent_given: false,
+          geolocation_consent_version: "MANUAL_CORRECTION",
         })
 
         if (insertError) throw insertError

@@ -69,13 +69,12 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         throw new Error("Debes proporcionar un motivo para la corrección")
       }
 
-      // Construir timestamps completos
       const requested_clock_in_time = formData.requested_clock_in_time
-        ? `${formData.requested_date}T${formData.requested_clock_in_time}:00`
+        ? `${formData.requested_date}T${formData.requested_clock_in_time}:00+01:00`
         : null
 
       const requested_clock_out_time = formData.requested_clock_out_time
-        ? `${formData.requested_date}T${formData.requested_clock_out_time}:00`
+        ? `${formData.requested_date}T${formData.requested_clock_out_time}:00+01:00`
         : null
 
       // Insertar solicitud

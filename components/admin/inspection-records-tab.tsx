@@ -88,10 +88,7 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
       // Construir query de time_records con filtros
       let timeRecordsQuery = supabase
         .from("time_records")
-        .select(`
-          *,
-          work_centers(name, address)
-        `)
+        .select("*")
         .eq("company_id", companyId)
         .gte("clock_in_time", `${dateFrom}T00:00:00`)
         .lte("clock_in_time", `${dateTo}T23:59:59`)
@@ -109,14 +106,16 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
       const userIds = [...new Set(timeRecords?.map((r) => r.user_id) || [])]
       const { data: userProfiles } = await supabase.from("profiles").select("id, full_name, email").in("id", userIds)
 
-      // Crear un mapa de perfiles
+      // Crear un mapa de perfiles y centros de trabajo
       const profilesMap = new Map(userProfiles?.map((p) => [p.id, p]) || [])
+      const workCentersMap = new Map(workCenters?.map((wc) => [wc.id, wc]) || [])
 
-      // Añadir información de perfil a los registros
+      // Añadir información de perfil y centro de trabajo a los registros
       const enrichedTimeRecords =
         timeRecords?.map((record) => ({
           ...record,
           profiles: profilesMap.get(record.user_id),
+          work_centers: record.work_center_id ? workCentersMap.get(record.work_center_id) : null,
         })) || []
 
       // Obtener solicitudes de corrección

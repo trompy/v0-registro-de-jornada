@@ -43,6 +43,7 @@ import { OvertimeManagementTab } from "@/components/admin/overtime-management-ta
 import { OvertimePolicySettings } from "@/components/admin/overtime-policy-settings"
 import { AuditLogPanel } from "@/components/admin/audit-log-panel"
 import { InspectionRecordsTab } from "@/components/admin/inspection-records-tab" // Import InspectionRecordsTab
+import { EmployeeSchedulesTab } from "@/components/admin/employee-schedules-tab" // Import EmployeeSchedulesTab
 import { useRouter } from "next/navigation"
 
 console.log("[v0] Admin page - Platform detection:", {
@@ -538,6 +539,18 @@ export default function AdminPage() {
               <Building2 className="h-4 w-4 mr-2" />
               Empresa
             </Button>
+            {/* Add Employee Schedules Button to Mobile Menu */}
+            <Button
+              variant={activeTab === "employee-schedules" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("employee-schedules")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <Clock className="h-4 w-4 mr-2" />
+              Horarios Empleados
+            </Button>
           </div>
         </div>
       )}
@@ -583,6 +596,14 @@ export default function AdminPage() {
               <Clock className="h-5 w-5" />
               <span className="hidden sm:inline">Horarios</span>
               <span className="sm:hidden text-[10px]">Hora</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="employee-schedules"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <Users className="h-5 w-5" />
+              <span className="hidden sm:inline">H. Empleados</span>
+              <span className="sm:hidden text-[10px]">H.Emp</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacations"
@@ -955,6 +976,11 @@ export default function AdminPage() {
 
           <TabsContent value="company" className="space-y-6 mt-6">
             <CompanyManagementTab companyId={selectedCompanyId} />
+          </TabsContent>
+
+          {/* Add EmployeeSchedulesTab Content */}
+          <TabsContent value="employee-schedules" className="space-y-6 mt-6">
+            <EmployeeSchedulesTab companyId={selectedCompanyId} adminId={adminId} />
           </TabsContent>
         </Tabs>
       </div>

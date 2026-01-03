@@ -22,6 +22,7 @@ import {
   Settings,
   DollarSign,
   Shield,
+  Clipboard,
 } from "lucide-react"
 import { deactivateEmployee, getActiveEmployees } from "@/lib/employee-actions"
 import { WorkCentersTab } from "@/components/admin/work-centers-tab"
@@ -41,6 +42,7 @@ import { ToleranceSettingsTab } from "@/components/admin/tolerance-settings-tab"
 import { OvertimeManagementTab } from "@/components/admin/overtime-management-tab"
 import { OvertimePolicySettings } from "@/components/admin/overtime-policy-settings"
 import { AuditLogPanel } from "@/components/admin/audit-log-panel"
+import { InspectionRecordsTab } from "@/components/admin/inspection-records-tab" // Import InspectionRecordsTab
 import { useRouter } from "next/navigation"
 
 console.log("[v0] Admin page - Platform detection:", {
@@ -502,6 +504,18 @@ export default function AdminPage() {
               <Settings className="h-4 w-4 mr-2" />
               Tolerancia
             </Button>
+            {/* Add Inspection Button to Mobile Menu */}
+            <Button
+              variant={activeTab === "inspection" ? "default" : "ghost"}
+              className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
+              onClick={() => {
+                setActiveTab("inspection")
+                setMobileMenuOpen(false)
+              }}
+            >
+              <Clipboard className="h-4 w-4 mr-2" />
+              Inspección
+            </Button>
             <Button
               variant={activeTab === "audit" ? "default" : "ghost"}
               className="w-full justify-start bg-white/10 text-white hover:bg-white/20 data-[state=active]:bg-white data-[state=active]:text-blue-600"
@@ -536,7 +550,8 @@ export default function AdminPage() {
 
       <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-11 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
+          {/* Updated grid to 12 columns to accommodate the new tab */}
+          <TabsList className="grid w-full grid-cols-12 gap-1 p-1 rounded-lg h-auto bg-gradient-to-r from-slate-900 to-slate-800">
             <TabsTrigger
               value="dashboard"
               className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
@@ -608,6 +623,15 @@ export default function AdminPage() {
               <Settings className="h-5 w-5" />
               <span className="hidden sm:inline">Tolerancia</span>
               <span className="sm:hidden text-[10px]">Tol.</span>
+            </TabsTrigger>
+            {/* Add Inspection TabTrigger */}
+            <TabsTrigger
+              value="inspection"
+              className="flex flex-col items-center gap-1.5 h-auto py-3 px-2 text-xs data-[state=active]:bg-gradient-to-br data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 bg-slate-800/50 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-all duration-200"
+            >
+              <Clipboard className="h-5 w-5" />
+              <span className="hidden sm:inline">Inspección</span>
+              <span className="sm:hidden text-[10px]">Insp.</span>
             </TabsTrigger>
             <TabsTrigger
               value="audit"
@@ -918,6 +942,11 @@ export default function AdminPage() {
 
           <TabsContent value="tolerance" className="space-y-6 mt-6">
             <ToleranceSettingsTab companyId={selectedCompanyId} adminId={adminId} />
+          </TabsContent>
+
+          {/* Add InspectionRecordsTab Content */}
+          <TabsContent value="inspection" className="space-y-6 mt-6">
+            <InspectionRecordsTab companyId={selectedCompanyId} adminId={adminId} />
           </TabsContent>
 
           <TabsContent value="audit" className="space-y-6 mt-6">

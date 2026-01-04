@@ -61,6 +61,15 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
   }, [companyId])
 
   useEffect(() => {
+    if (formData.requested_work_center_id) {
+      const selectedCenter = workCenters.find((c) => c.id === formData.requested_work_center_id)
+      setIsSplitShift(selectedCenter?.shift_type === "split")
+    } else {
+      setIsSplitShift(false)
+    }
+  }, [formData.requested_work_center_id, workCenters])
+
+  useEffect(() => {
     const searchExistingRecord = async () => {
       if (!formData.requested_date || !formData.requested_work_center_id) {
         setExistingRecord(null)

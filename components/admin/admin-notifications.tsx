@@ -96,6 +96,7 @@ interface AdminNotificationsProps {
 export function AdminNotifications({ userId }: AdminNotificationsProps) {
   const [isEnabled, setIsEnabled] = useState(true)
   const [lastNotificationTime, setLastNotificationTime] = useState<number>(0)
+  const [lastCorrectionNotificationTime, setLastCorrectionNotificationTime] = useState<number>(0)
   const { selectedCompanyId } = useCompany()
   const supabase = createClient()
 
@@ -110,8 +111,8 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       }
     }
 
-    const channel = supabase
-      .channel("admin-notifications")
+    const timeRecordsChannel = supabase
+      .channel("admin-notifications-time-records")
       .on(
         "postgres_changes",
         {
@@ -182,9 +183,72 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
         },
       )
       .subscribe((status) => {
-        console.log("[v0] Estado de suscripción de notificaciones admin:", status)
+        console.log("[v0] Estado de suscripción de fichajes:", status)
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("[v0] ❌ Error en suscripción de notificaciones. Verifica RLS y Realtime.")
+          console.error("[v0] ❌ Error en suscripción de fichajes. Verifica RLS y Realtime.")
+        }
+      })
+
+    const correctionsChannel = supabase
+      .channel("admin-notifications-corrections")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "time_record_correction_requests",
+          filter: `company_id=eq.${selectedCompanyId}`,
+        },
+        async (payload) => {
+          console.log("[v0] Nueva solicitud de corrección detectada:", payload)
+
+          await updateSessionActivity()
+
+          const now = Date.now()
+          if (now - lastCorrectionNotificationTime < 2000) {
+            console.log("[v0] Notificación de corrección ignorada (debounce)")
+            return
+          }
+          setLastCorrectionNotificationTime(now)
+
+          try {
+            const correctionData = payload.new as any
+            if (!correctionData || !correctionData.user_id) return
+
+            if (correctionData.user_id === userId) {
+              console.log("[v0] No notificar, el admin creó su propia corrección")
+              return
+            }
+
+            if (correctionData.status !== "pending") {
+              return
+            }
+
+            const { data: employeeData } = await supabase
+              .from("profiles")
+              .select("full_name")
+              .eq("id", correctionData.user_id)
+              .single()
+
+            const employeeName = employeeData?.full_name || "Un empleado"
+
+            const correctionDate = correctionData.requested_clock_in_time
+              ? new Date(correctionData.requested_clock_in_time).toLocaleDateString("es-ES")
+              : "desconocida"
+
+            await showAdminNotification(
+              `📝 Nueva Corrección Pendiente`,
+              `${employeeName} ha solicitado una corrección de fichaje para el ${correctionDate}`,
+            )
+          } catch (error) {
+            console.error("[v0] Error procesando notificación de corrección:", error)
+          }
+        },
+      )
+      .subscribe((status) => {
+        console.log("[v0] Estado de suscripción de correcciones:", status)
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("[v0] ❌ Error en suscripción de correcciones. Verifica RLS y Realtime.")
         }
       })
 
@@ -207,9 +271,10 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
 
     return () => {
       console.log("[v0] Desuscribiendo de notificaciones de admin")
-      supabase.removeChannel(channel)
+      supabase.removeChannel(timeRecordsChannel)
+      supabase.removeChannel(correctionsChannel)
     }
-  }, [isEnabled, userId, lastNotificationTime, selectedCompanyId])
+  }, [isEnabled, userId, lastNotificationTime, lastCorrectionNotificationTime, selectedCompanyId])
 
   return (
     <Button

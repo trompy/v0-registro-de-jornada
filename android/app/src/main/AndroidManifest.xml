@@ -68,7 +68,7 @@
         
         <!-- Agregando servicio en primer plano para tracking continuo -->
         <service
-            android:name=".LocationService"
+            android:name="com.example.app.LocationService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />

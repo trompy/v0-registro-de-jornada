@@ -12,6 +12,8 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Clock } from "lucide-react"
 
+const APP_VERSION = "2.8.0"
+
 export default function LoginPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -118,7 +120,7 @@ export default function LoginPage() {
           </Card>
 
           <div className="text-center">
-            <p className="text-xs text-muted-foreground">Versión {process.env.npm_package_version || "2.8.0"}</p>
+            <p className="text-xs text-muted-foreground">Versión {APP_VERSION}</p>
           </div>
         </div>
       </div>

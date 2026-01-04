@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli"
 
 const config: CapacitorConfig = {
-  appId: "com.miempresa.fichaje",
+  appId: "com.baadudox.registrojornada",
   appName: "Registro de Jornada",
   webDir: "out",
   plugins: {

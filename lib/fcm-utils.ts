@@ -15,13 +15,15 @@ import { createBrowserClient } from "@supabase/ssr"
 // - https://web.dev/push-notifications-web-push-protocol/
 
 // Configuración de Firebase (el usuario debe reemplazar con sus propias credenciales)
+// Para Android/Capacitor, las variables de entorno no están disponibles en build estático,
+// por lo que usamos valores hardcodeados como fallback
 const FIREBASE_CONFIG = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyAtURuB4VlDAflvck7x5peLcTT9yaXs5ms",
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "registro-jornada-f61b4.firebaseapp.com",
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "registro-jornada-f61b4",
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "registro-jornada-f61b4.firebasestorage.app",
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "394105544855",
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "1:394105544855:web:de19b94501f7d6a17b09d2",
   vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY, // CLAVE PÚBLICA - seguro exponerla
 }
 
@@ -205,8 +207,22 @@ export async function onForegroundMessage(callback: (payload: any) => void) {
 
 /**
  * Verifica si FCM está disponible y configurado
+ * En Android/Capacitor, verifica si Capacitor Push Notifications está disponible
  */
 export function isFCMAvailable(): boolean {
+  // Verificar si estamos en Android/Capacitor
+  const isAndroid = /Android/.test(navigator.userAgent) || (window as any).Capacitor?.getPlatform() === "android"
+  
+  if (isAndroid) {
+    // En Android, FCM está disponible si tenemos las credenciales básicas
+    // Capacitor Push Notifications manejará las notificaciones nativas
+    return !!(
+      FIREBASE_CONFIG.apiKey &&
+      FIREBASE_CONFIG.projectId
+    )
+  }
+  
+  // En web, necesitamos serviceWorker y Notification
   return !!(
     FIREBASE_CONFIG.apiKey &&
     FIREBASE_CONFIG.projectId &&

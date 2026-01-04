@@ -18,6 +18,8 @@ import { TimeRecordsTab } from "@/components/admin/time-records-tab"
 import { CompanySettingsTab } from "@/components/admin/company-settings-tab"
 import { useCompany } from "@/lib/company-context"
 import { CompanySwitcher } from "@/components/company-switcher"
+import { FCMTokenManager } from "@/components/fcm-token-manager"
+import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { HolidaysManagement } from "@/components/admin/holidays-management"
 
 export default function AdminPage() {
@@ -296,6 +298,7 @@ export default function AdminPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              {adminId && <AdminNotifications userId={adminId} />}
               <CompanySwitcher />
               <Button
                 asChild
@@ -788,6 +791,17 @@ export default function AdminPage() {
             <div className="space-y-4">
               <CompanySettingsTab settings={companySettings} />
               {selectedCompanyId && adminId && <HolidaysManagement companyId={selectedCompanyId} userId={adminId} />}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Notificaciones Push</CardTitle>
+                  <CardDescription>
+                    Activa las notificaciones push para recibir alertas cuando los empleados fichen entrada o salida, incluso con la app cerrada
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <FCMTokenManager />
+                </CardContent>
+              </Card>
             </div>
           </TabsContent>
         </Tabs>

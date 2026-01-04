@@ -32,7 +32,21 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       // Verificar si ya está cargado
       if (window.L) {
         setMapLoaded(true)
-        initializeMap()
+        // Esperar un momento para que el DOM esté listo
+        setTimeout(() => initializeMap(), 100)
+        return
+      }
+
+      // Verificar si ya hay un script cargando
+      if (document.querySelector('script[src*="leaflet"]')) {
+        // Esperar a que termine de cargar
+        const checkInterval = setInterval(() => {
+          if (window.L) {
+            clearInterval(checkInterval)
+            setMapLoaded(true)
+            setTimeout(() => initializeMap(), 100)
+          }
+        }, 100)
         return
       }
 
@@ -51,7 +65,8 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       script.crossOrigin = ""
       script.onload = () => {
         setMapLoaded(true)
-        initializeMap()
+        // Esperar un momento para que el DOM esté listo
+        setTimeout(() => initializeMap(), 100)
       }
       script.onerror = () => {
         console.error("Failed to load Leaflet")
@@ -62,7 +77,16 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
 
     const initializeMap = () => {
       if (!mapRef.current || !window.L) {
-        console.log("Map container or Leaflet not ready")
+        console.log("Map container or Leaflet not ready, retrying...")
+        // Reintentar después de un momento si el contenedor no está listo
+        if (!mapRef.current) {
+          setTimeout(() => initializeMap(), 200)
+        }
+        return
+      }
+
+      // Si el mapa ya está inicializado, no hacer nada
+      if (map) {
         return
       }
 
@@ -116,7 +140,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
         map.remove()
       }
     }
-  }, [mapLoaded])
+  }, [mapLoaded, initialLat, initialLng])
 
   const getAddressFromCoordinates = async (lat: number, lng: number) => {
     try {

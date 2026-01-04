@@ -35,7 +35,7 @@ export function WorkCenterForm({ onSuccess }: WorkCenterFormProps) {
     is_active: true
   })
   const [isLoading, setIsLoading] = useState(false)
-  const [locationMethod, setLocationMethod] = useState<LocationMethod>("address")
+  const [locationMethod, setLocationMethod] = useState<LocationMethod>("map")
   const [isGettingLocation, setIsGettingLocation] = useState(false)
 
   // Obtener ubicación por GPS

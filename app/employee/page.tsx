@@ -235,27 +235,27 @@ export default function EmployeePage() {
       {/* Main Content */}
       <main className="container mx-auto max-w-2xl px-3 py-6 sm:px-4 sm:py-8">
         <Tabs defaultValue="clock" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
+          <TabsList className="grid w-full grid-cols-3 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700 gap-1">
             <TabsTrigger
               value="clock"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3.5 text-xs sm:text-sm md:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200 min-w-0 flex-shrink"
             >
-              <Clock className="h-5 w-5" />
-              <span>Fichaje</span>
+              <Clock className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+              <span className="truncate">Fichaje</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacation"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3.5 text-xs sm:text-sm md:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200 min-w-0 flex-shrink"
             >
-              <Calendar className="h-5 w-5" />
-              <span>Vacaciones</span>
+              <Calendar className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+              <span className="truncate">Vacaciones</span>
             </TabsTrigger>
             <TabsTrigger
               value="settings"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3.5 text-xs sm:text-sm md:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200 min-w-0 flex-shrink"
             >
-              <Settings className="h-5 w-5" />
-              <span>Ajustes</span>
+              <Settings className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+              <span className="truncate">Ajustes</span>
             </TabsTrigger>
           </TabsList>
 

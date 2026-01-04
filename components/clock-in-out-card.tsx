@@ -35,6 +35,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [hasConsent, setHasConsent] = useState<boolean | null>(null) // null = no verificado, true = aceptado, false = rechazado
   const [workModality, setWorkModality] = useState<"presencial" | "remoto" | "hibrido">("presencial")
   const [breakMinutes, setBreakMinutes] = useState(0)
+  const [isSplitShift, setIsSplitShift] = useState(false)
 
   const SCHEDULE_TOLERANCE_MINUTES = 60
 
@@ -493,6 +494,26 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
     }
   }
 
+  const determineShiftState = (record: any) => {
+    if (!record) return null
+
+    // Verificar qué fichas existen
+    const hasMorningIn = !!record.clock_in_time
+    const hasMorningOut = !!record.clock_out_time
+    const hasAfternoonIn = !!record.afternoon_clock_in_time
+    const hasAfternoonOut = !!record.afternoon_clock_out_time
+
+    // Determinar el estado
+    if (hasMorningIn && !hasMorningOut) {
+      return "morning_out" // Esperando salida de mañana
+    } else if (hasMorningIn && hasMorningOut && !hasAfternoonIn) {
+      return "afternoon_in" // Esperando entrada de tarde
+    } else if (hasAfternoonIn && !hasAfternoonOut) {
+      return "afternoon_out" // Esperando salida de tarde
+    }
+    return null
+  }
+
   const handleClockIn = async () => {
     if (!companyId) {
       toast.error("Error: No se ha seleccionado ninguna empresa")
@@ -604,6 +625,44 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const currentHourNum = now.getHours()
       const hoursType = currentHourNum >= 22 || currentHourNum < 6 ? "nocturnas" : "ordinarias"
 
+      // Detectar si hay un registro de mañana pendiente de completar
+      const shiftState = determineShiftState(activeRecord)
+
+      if (shiftState === "afternoon_in" && shiftType === "afternoon") {
+        // Es entrada de tarde en turno partido - actualizar registro existente
+        const afternoonLocationData = {
+          afternoon_clock_in_time: now.toISOString(),
+          afternoon_clock_in_latitude: position?.latitude || null,
+          afternoon_clock_in_longitude: position?.longitude || null,
+          afternoon_clock_in_address:
+            hasConsent && position
+              ? await reverseGeocode(position.latitude, position.longitude)
+              : "Sin GPS - Consentimiento no otorgado",
+        }
+
+        // Calcular break_minutes automáticamente
+        const morningOutTime = new Date(activeRecord.clock_out_time)
+        const breakMinutesCalc = Math.round((now.getTime() - morningOutTime.getTime()) / (1000 * 60))
+
+        const { error } = await createClient()
+          .from("time_records")
+          .update({
+            ...afternoonLocationData,
+            break_minutes: breakMinutesCalc,
+          })
+          .eq("id", activeRecord.id)
+
+        if (error) throw error
+
+        toast.success("Entrada de tarde fichada correctamente", {
+          description: `Pausa de ${breakMinutesCalc} minutos registrada`,
+        })
+        onClockChange()
+        setLoading(false)
+        return
+      }
+
+      // Entrada normal (mañana o turno continuo)
       const { error } = await createClient()
         .from("time_records")
         .insert({
@@ -622,8 +681,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       if (error) throw error
 
       const holidayMsg = todayHoliday?.allowWork ? ` (festivo: ${todayHoliday.name})` : ""
+      const shiftMsg = workCenter.shift_type === "split" ? " (mañana)" : ""
       toast.success("Entrada fichada correctamente", {
-        description: `Fichado en ${workCenter.name}${holidayMsg}`,
+        description: `Fichado en ${workCenter.name}${shiftMsg}${holidayMsg}`,
       })
       onClockChange()
     } catch (error: any) {
@@ -646,35 +706,62 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       setLoading(true)
       setLocationError(null)
 
-      const position = await getCurrentPosition()
+      const position = hasConsent ? await getCurrentPosition() : null
       const supabase = createClient()
 
       const clockOutTime = new Date().toISOString()
 
-      const { data: calculatedData } = await supabase.rpc("calculate_worked_hours", {
-        clock_in_time: activeRecord.clock_in_time,
-        clock_out_time: clockOutTime,
-        work_center_id: activeRecord.work_center_id,
-      })
+      // Detectar qué tipo de salida es (mañana o tarde)
+      const shiftState = determineShiftState(activeRecord)
 
-      const calculatedHours = calculatedData || null
+      if (shiftState === "afternoon_out") {
+        // Es salida de tarde en turno partido
+        const afternoonOutData = {
+          afternoon_clock_out_time: clockOutTime,
+          afternoon_clock_out_latitude: position?.latitude || null,
+          afternoon_clock_out_longitude: position?.longitude || null,
+        }
 
-      const { error } = await supabase
-        .from("time_records")
-        .update({
-          clock_out_time: clockOutTime,
-          clock_out_latitude: position ? position.latitude : null,
-          clock_out_longitude: position ? position.longitude : null,
-          calculated_hours: calculatedHours,
-          break_minutes: breakMinutes,
+        const { error } = await supabase.from("time_records").update(afternoonOutData).eq("id", activeRecord.id)
+
+        if (error) throw error
+
+        toast.success("Salida de tarde fichada correctamente", {
+          description: "Jornada partida completa",
         })
-        .eq("id", activeRecord.id)
+      } else {
+        // Es salida de mañana o turno continuo
+        const { data: calculatedData } = await supabase.rpc("calculate_worked_hours", {
+          clock_in_time: activeRecord.clock_in_time,
+          clock_out_time: clockOutTime,
+          work_center_id: activeRecord.work_center_id,
+        })
 
-      if (error) throw error
+        const calculatedHours = calculatedData || null
 
-      toast.success("Salida fichada correctamente", {
-        description: calculatedHours ? `Tiempo trabajado: ${calculatedHours.toFixed(2)}h` : undefined,
-      })
+        const { error } = await supabase
+          .from("time_records")
+          .update({
+            clock_out_time: clockOutTime,
+            clock_out_latitude: position?.latitude || null,
+            clock_out_longitude: position?.longitude || null,
+            calculated_hours: calculatedHours,
+            break_minutes: breakMinutes,
+          })
+          .eq("id", activeRecord.id)
+
+        if (error) throw error
+
+        // Verificar si es turno partido
+        const isSplit = workCenter?.shift_type === "split" && !activeRecord.afternoon_clock_out_time
+        const shiftMsg = isSplit ? " (mañana - recuerda fichar por la tarde)" : ""
+
+        toast.success("Salida fichada correctamente", {
+          description: calculatedHours
+            ? `Tiempo trabajado: ${calculatedHours.toFixed(2)}h${shiftMsg}`
+            : shiftMsg || undefined,
+        })
+      }
 
       setBreakMinutes(0)
       onClockChange()

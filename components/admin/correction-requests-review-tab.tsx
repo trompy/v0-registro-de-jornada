@@ -125,11 +125,11 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
     try {
       if (dialogAction === "approve") {
         let originalRecord = null
-        if (selectedRequest.original_time_record_id) {
+        if (selectedRequest.time_record_id) {
           const { data } = await supabase
             .from("time_records")
             .select("*")
-            .eq("id", selectedRequest.original_time_record_id)
+            .eq("id", selectedRequest.time_record_id)
             .single()
           originalRecord = data
         }
@@ -140,6 +140,10 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
           selectedRequest.requested_afternoon_in_time || originalRecord?.afternoon_clock_in_time || null
         const finalAfternoonOut =
           selectedRequest.requested_afternoon_out_time || originalRecord?.afternoon_clock_out_time || null
+
+        if (!originalRecord && !finalClockIn) {
+          throw new Error("La hora de entrada es obligatoria para crear un nuevo registro")
+        }
 
         let calculatedHours = 0
         let totalHours = 0
@@ -198,7 +202,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
             user_id: selectedRequest.user_id,
             company_id: selectedRequest.company_id,
             work_center_id: selectedRequest.requested_work_center_id,
-            clock_in_time: finalClockIn,
+            clock_in_time: finalClockIn, // Ya validado que no es null
             clock_out_time: finalClockOut,
             afternoon_clock_in_time: finalAfternoonIn,
             afternoon_clock_out_time: finalAfternoonOut,

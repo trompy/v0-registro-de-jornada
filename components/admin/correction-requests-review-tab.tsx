@@ -113,46 +113,105 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
     setError(null)
 
     try {
-      // Si se aprueba, crear el registro de tiempo corregido
       if (dialogAction === "approve") {
-        let calculatedHours = 0
-        let totalHours = 0
-
-        if (selectedRequest.requested_clock_in_time && selectedRequest.requested_clock_out_time) {
-          const clockIn = new Date(selectedRequest.requested_clock_in_time)
-          const clockOut = new Date(selectedRequest.requested_clock_out_time)
-          const diffMs = clockOut.getTime() - clockIn.getTime()
-          const totalMinutes = Math.floor(diffMs / 60000)
-          const breakMinutes = selectedRequest.requested_break_minutes || 0
-          const workedMinutes = totalMinutes - breakMinutes
-
-          calculatedHours = Math.max(0, workedMinutes / 60)
-          totalHours = calculatedHours
+        let originalRecord = null
+        if (selectedRequest.original_time_record_id) {
+          const { data } = await supabase
+            .from("time_records")
+            .select("*")
+            .eq("id", selectedRequest.original_time_record_id)
+            .single()
+          originalRecord = data
         }
 
-        const { error: insertError } = await supabase.from("time_records").insert({
-          user_id: selectedRequest.user_id,
-          company_id: selectedRequest.company_id,
-          work_center_id: selectedRequest.requested_work_center_id,
-          clock_in_time: selectedRequest.requested_clock_in_time,
-          clock_out_time: selectedRequest.requested_clock_out_time || null,
-          work_modality: selectedRequest.requested_work_modality,
-          break_minutes: selectedRequest.requested_break_minutes || 0,
-          hours_type: "ordinarias",
-          notes: `Corrección aprobada: ${selectedRequest.reason}`,
-          calculated_hours: calculatedHours,
-          total_hours: totalHours,
-          // Geolocation fields required - using 0,0 for manual corrections
-          clock_in_latitude: 0,
-          clock_in_longitude: 0,
-          clock_out_latitude: selectedRequest.requested_clock_out_time ? 0 : null,
-          clock_out_longitude: selectedRequest.requested_clock_out_time ? 0 : null,
-          // Geolocation consent - marking as N/A for manual entries
-          geolocation_consent_given: false,
-          geolocation_consent_version: "MANUAL_CORRECTION",
-        })
+        const finalClockIn = selectedRequest.requested_clock_in_time || originalRecord?.clock_in_time || null
+        const finalClockOut = selectedRequest.requested_clock_out_time || originalRecord?.clock_out_time || null
+        const finalAfternoonIn =
+          selectedRequest.requested_afternoon_in_time || originalRecord?.afternoon_clock_in_time || null
+        const finalAfternoonOut =
+          selectedRequest.requested_afternoon_out_time || originalRecord?.afternoon_clock_out_time || null
 
-        if (insertError) throw insertError
+        let calculatedHours = 0
+        let totalHours = 0
+        let breakMinutes = selectedRequest.requested_break_minutes || originalRecord?.break_minutes || 0
+
+        // Calcular horas de mañana
+        if (finalClockIn && finalClockOut) {
+          const clockIn = new Date(finalClockIn)
+          const clockOut = new Date(finalClockOut)
+          const diffMs = clockOut.getTime() - clockIn.getTime()
+          const morningMinutes = Math.floor(diffMs / 60000)
+          calculatedHours = morningMinutes / 60
+        }
+
+        // Calcular horas de tarde si es turno partido
+        if (finalAfternoonIn && finalAfternoonOut) {
+          const afternoonIn = new Date(finalAfternoonIn)
+          const afternoonOut = new Date(finalAfternoonOut)
+          const diffMs = afternoonOut.getTime() - afternoonIn.getTime()
+          const afternoonMinutes = Math.floor(diffMs / 60000)
+          calculatedHours += afternoonMinutes / 60
+
+          // Calcular break automáticamente si no está especificado
+          if (!breakMinutes && finalClockOut && finalAfternoonIn) {
+            const morningOut = new Date(finalClockOut)
+            const afternoonInDate = new Date(finalAfternoonIn)
+            breakMinutes = Math.floor((afternoonInDate.getTime() - morningOut.getTime()) / 60000)
+          }
+        }
+
+        // Restar pausa del total
+        totalHours = Math.max(0, calculatedHours - breakMinutes / 60)
+
+        if (originalRecord) {
+          const { error: updateError } = await supabase
+            .from("time_records")
+            .update({
+              clock_in_time: finalClockIn,
+              clock_out_time: finalClockOut,
+              afternoon_clock_in_time: finalAfternoonIn,
+              afternoon_clock_out_time: finalAfternoonOut,
+              work_center_id: selectedRequest.requested_work_center_id || originalRecord.work_center_id,
+              work_modality: selectedRequest.requested_work_modality || originalRecord.work_modality,
+              break_minutes: breakMinutes,
+              calculated_hours: totalHours,
+              total_hours: totalHours,
+              notes: originalRecord.notes
+                ? `${originalRecord.notes}\n\nCorrección: ${selectedRequest.reason}`
+                : `Corrección aprobada: ${selectedRequest.reason}`,
+            })
+            .eq("id", originalRecord.id)
+
+          if (updateError) throw updateError
+        } else {
+          const { error: insertError } = await supabase.from("time_records").insert({
+            user_id: selectedRequest.user_id,
+            company_id: selectedRequest.company_id,
+            work_center_id: selectedRequest.requested_work_center_id,
+            clock_in_time: finalClockIn,
+            clock_out_time: finalClockOut,
+            afternoon_clock_in_time: finalAfternoonIn,
+            afternoon_clock_out_time: finalAfternoonOut,
+            afternoon_clock_in_latitude: finalAfternoonIn ? 0 : null,
+            afternoon_clock_in_longitude: finalAfternoonIn ? 0 : null,
+            afternoon_clock_out_latitude: finalAfternoonOut ? 0 : null,
+            afternoon_clock_out_longitude: finalAfternoonOut ? 0 : null,
+            work_modality: selectedRequest.requested_work_modality,
+            break_minutes: breakMinutes,
+            hours_type: "ordinarias",
+            notes: `Corrección aprobada: ${selectedRequest.reason}`,
+            calculated_hours: totalHours,
+            total_hours: totalHours,
+            clock_in_latitude: 0,
+            clock_in_longitude: 0,
+            clock_out_latitude: finalClockOut ? 0 : null,
+            clock_out_longitude: finalClockOut ? 0 : null,
+            geolocation_consent_given: false,
+            geolocation_consent_version: "MANUAL_CORRECTION",
+          })
+
+          if (insertError) throw insertError
+        }
       }
 
       // Actualizar estado de la solicitud
@@ -314,7 +373,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_clock_in_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Entrada:</span>
+                    <span className="text-muted-foreground">Entrada mañana:</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_clock_in_time), "Europe/Madrid", "HH:mm")}
                     </span>
@@ -324,9 +383,29 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_clock_out_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Salida:</span>
+                    <span className="text-muted-foreground">Salida mañana:</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_clock_out_time), "Europe/Madrid", "HH:mm")}
+                    </span>
+                  </div>
+                )}
+
+                {request.requested_afternoon_in_time && (
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-muted-foreground">Entrada tarde:</span>
+                    <span className="font-medium">
+                      {formatInTimeZone(new Date(request.requested_afternoon_in_time), "Europe/Madrid", "HH:mm")}
+                    </span>
+                  </div>
+                )}
+
+                {request.requested_afternoon_out_time && (
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-muted-foreground">Salida tarde:</span>
+                    <span className="font-medium">
+                      {formatInTimeZone(new Date(request.requested_afternoon_out_time), "Europe/Madrid", "HH:mm")}
                     </span>
                   </div>
                 )}
@@ -422,14 +501,34 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                   <li>Tipo: {getCorrectionTypeLabel(selectedRequest.correction_type)}</li>
                   {selectedRequest.requested_clock_in_time && (
                     <li>
-                      Entrada:{" "}
+                      Entrada mañana:{" "}
                       {formatInTimeZone(new Date(selectedRequest.requested_clock_in_time), "Europe/Madrid", "HH:mm")}
                     </li>
                   )}
                   {selectedRequest.requested_clock_out_time && (
                     <li>
-                      Salida:{" "}
+                      Salida mañana:{" "}
                       {formatInTimeZone(new Date(selectedRequest.requested_clock_out_time), "Europe/Madrid", "HH:mm")}
+                    </li>
+                  )}
+                  {selectedRequest.requested_afternoon_in_time && (
+                    <li>
+                      Entrada tarde:{" "}
+                      {formatInTimeZone(
+                        new Date(selectedRequest.requested_afternoon_in_time),
+                        "Europe/Madrid",
+                        "HH:mm",
+                      )}
+                    </li>
+                  )}
+                  {selectedRequest.requested_afternoon_out_time && (
+                    <li>
+                      Salida tarde:{" "}
+                      {formatInTimeZone(
+                        new Date(selectedRequest.requested_afternoon_out_time),
+                        "Europe/Madrid",
+                        "HH:mm",
+                      )}
                     </li>
                   )}
                 </ul>

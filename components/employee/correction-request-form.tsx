@@ -26,6 +26,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
   const [success, setSuccess] = useState(false)
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [isSplitShift, setIsSplitShift] = useState(false)
+  const [existingRecord, setExistingRecord] = useState<any>(null)
 
   const [formData, setFormData] = useState({
     correction_type: "missing_entire_record" as
@@ -45,7 +46,6 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
     employee_notes: "",
   })
 
-  // Cargar centros de trabajo
   useEffect(() => {
     const loadWorkCenters = async () => {
       const { data } = await supabase
@@ -61,21 +61,31 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
   }, [companyId])
 
   useEffect(() => {
-    if (formData.requested_work_center_id) {
-      const selectedCenter = workCenters.find((c) => c.id === formData.requested_work_center_id)
-      if (selectedCenter && selectedCenter.shift_type === "split") {
-        setIsSplitShift(true)
-      } else {
-        setIsSplitShift(false)
-        // Limpiar campos de tarde si no es turno partido
-        setFormData((prev) => ({
-          ...prev,
-          requested_afternoon_in_time: "",
-          requested_afternoon_out_time: "",
-        }))
+    const searchExistingRecord = async () => {
+      if (!formData.requested_date || !formData.requested_work_center_id) {
+        setExistingRecord(null)
+        return
       }
+
+      const startOfDay = `${formData.requested_date}T00:00:00+01:00`
+      const endOfDay = `${formData.requested_date}T23:59:59+01:00`
+
+      const { data } = await supabase
+        .from("time_records")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("work_center_id", formData.requested_work_center_id)
+        .gte("clock_in_time", startOfDay)
+        .lte("clock_in_time", endOfDay)
+        .order("clock_in_time", { ascending: false })
+        .limit(1)
+        .single()
+
+      setExistingRecord(data || null)
     }
-  }, [formData.requested_work_center_id, workCenters])
+
+    searchExistingRecord()
+  }, [formData.requested_date, formData.requested_work_center_id, userId])
 
   useEffect(() => {
     if (
@@ -106,7 +116,15 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
     setSuccess(false)
 
     try {
-      // Validaciones
+      if (
+        !formData.requested_clock_in_time &&
+        !formData.requested_clock_out_time &&
+        !formData.requested_afternoon_in_time &&
+        !formData.requested_afternoon_out_time
+      ) {
+        throw new Error("Debes rellenar al menos una hora para corregir")
+      }
+
       if (!formData.reason.trim()) {
         throw new Error("Debes proporcionar un motivo para la corrección")
       }
@@ -133,6 +151,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         user_id: userId,
         company_id: companyId,
         correction_type: formData.correction_type,
+        original_time_record_id: existingRecord?.id || null,
         requested_clock_in_time,
         requested_clock_out_time,
         requested_afternoon_in_time,
@@ -149,7 +168,6 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
 
       setSuccess(true)
 
-      // Resetear formulario
       setFormData({
         correction_type: "missing_entire_record",
         requested_date: new Date().toISOString().split("T")[0],
@@ -163,6 +181,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         reason: "",
         employee_notes: "",
       })
+      setExistingRecord(null)
 
       if (onSuccess) onSuccess()
     } catch (err: any) {
@@ -196,6 +215,14 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {existingRecord && (
+          <Alert className="border-blue-200 bg-blue-50">
+            <AlertDescription className="text-blue-800 text-sm">
+              Registro existente encontrado. Solo rellena las horas que quieras corregir, el resto se mantendrá igual.
+            </AlertDescription>
+          </Alert>
+        )}
+
         <div>
           <Label>Tipo de Corrección</Label>
           <Select
@@ -248,24 +275,41 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
           <h4 className="font-medium text-sm text-blue-900">
             {isSplitShift ? "Turno de Mañana" : "Horario de Trabajo"}
           </h4>
+          <p className="text-xs text-muted-foreground">Solo rellena las horas que necesites corregir</p>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Hora de Entrada</Label>
+              <Label>Hora de Entrada {existingRecord?.clock_in_time ? "(Opcional)" : ""}</Label>
               <Input
                 type="time"
                 value={formData.requested_clock_in_time}
                 onChange={(e) => setFormData({ ...formData, requested_clock_in_time: e.target.value })}
-                required={formData.correction_type !== "missing_clock_out"}
               />
+              {existingRecord?.clock_in_time && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Actual:{" "}
+                  {new Date(existingRecord.clock_in_time).toLocaleTimeString("es-ES", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              )}
             </div>
             <div>
-              <Label>Hora de Salida</Label>
+              <Label>Hora de Salida {existingRecord?.clock_out_time ? "(Opcional)" : ""}</Label>
               <Input
                 type="time"
                 value={formData.requested_clock_out_time}
                 onChange={(e) => setFormData({ ...formData, requested_clock_out_time: e.target.value })}
-                required={formData.correction_type === "missing_entire_record" || isSplitShift}
               />
+              {existingRecord?.clock_out_time && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Actual:{" "}
+                  {new Date(existingRecord.clock_out_time).toLocaleTimeString("es-ES", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -273,24 +317,41 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         {isSplitShift && (
           <div className="space-y-3 rounded-lg border p-4 bg-orange-50/50">
             <h4 className="font-medium text-sm text-orange-900">Turno de Tarde</h4>
+            <p className="text-xs text-muted-foreground">Solo rellena las horas que necesites corregir</p>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>Hora de Entrada (Tarde)</Label>
+                <Label>Hora de Entrada (Tarde) {existingRecord?.afternoon_clock_in_time ? "(Opcional)" : ""}</Label>
                 <Input
                   type="time"
                   value={formData.requested_afternoon_in_time}
                   onChange={(e) => setFormData({ ...formData, requested_afternoon_in_time: e.target.value })}
-                  required={isSplitShift}
                 />
+                {existingRecord?.afternoon_clock_in_time && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Actual:{" "}
+                    {new Date(existingRecord.afternoon_clock_in_time).toLocaleTimeString("es-ES", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                )}
               </div>
               <div>
-                <Label>Hora de Salida (Tarde)</Label>
+                <Label>Hora de Salida (Tarde) {existingRecord?.afternoon_clock_out_time ? "(Opcional)" : ""}</Label>
                 <Input
                   type="time"
                   value={formData.requested_afternoon_out_time}
                   onChange={(e) => setFormData({ ...formData, requested_afternoon_out_time: e.target.value })}
-                  required={isSplitShift}
                 />
+                {existingRecord?.afternoon_clock_out_time && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Actual:{" "}
+                    {new Date(existingRecord.afternoon_clock_out_time).toLocaleTimeString("es-ES", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                )}
               </div>
             </div>
           </div>

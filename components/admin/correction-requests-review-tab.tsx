@@ -78,12 +78,22 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
 
       const workCentersMap = new Map(workCentersData?.map((wc) => [wc.id, wc]) || [])
 
+      // Fetch original time records
+      const timeRecordIds = requestsData?.map((r) => r.original_time_record_id).filter(Boolean)
+      const { data: timeRecordsData } = await supabase
+        .from("time_records")
+        .select("id, clock_in_time, created_at")
+        .in("id", timeRecordIds || [])
+
+      const timeRecordsMap = new Map(timeRecordsData?.map((tr) => [tr.id, tr]) || [])
+
       // Merge data
       const enrichedRequests = requestsData?.map((request) => ({
         ...request,
         employee: profilesMap.get(request.user_id),
         reviewer: request.reviewed_by ? profilesMap.get(request.reviewed_by) : null,
         work_center: request.requested_work_center_id ? workCentersMap.get(request.requested_work_center_id) : null,
+        time_records: request.original_time_record_id ? timeRecordsMap.get(request.original_time_record_id) : null,
       }))
 
       setRequests(enrichedRequests || [])
@@ -359,14 +369,34 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
 
               <div className="space-y-3 text-sm">
                 <div className="bg-gray-50 p-3 rounded-lg">
-                  <p className="text-xs font-medium text-muted-foreground mb-1">Fecha solicitada:</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Fecha del turno a corregir:</p>
                   <p className="font-medium">
-                    {formatInTimeZone(
-                      new Date(request.requested_clock_in_time || request.created_at),
-                      "Europe/Madrid",
-                      "d 'de' MMMM, yyyy",
-                      { locale: es },
-                    )}
+                    {request.time_record_id && request.time_records
+                      ? // Si existe un registro original, mostrar su fecha
+                        formatInTimeZone(
+                          new Date(request.time_records.clock_in_time || request.time_records.created_at),
+                          "Europe/Madrid",
+                          "d 'de' MMMM, yyyy",
+                          { locale: es },
+                        )
+                      : request.requested_clock_in_time
+                        ? // Si no existe registro original pero sí fecha solicitada, usar esa
+                          formatInTimeZone(
+                            new Date(request.requested_clock_in_time),
+                            "Europe/Madrid",
+                            "d 'de' MMMM, yyyy",
+                            { locale: es },
+                          )
+                        : // Si no hay ninguna fecha disponible, mostrar la fecha de solicitud
+                          formatInTimeZone(new Date(request.created_at), "Europe/Madrid", "d 'de' MMMM, yyyy", {
+                            locale: es,
+                          })}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Solicitud creada el{" "}
+                    {formatInTimeZone(new Date(request.created_at), "Europe/Madrid", "d 'de' MMMM 'a las' HH:mm", {
+                      locale: es,
+                    })}
                   </p>
                 </div>
 

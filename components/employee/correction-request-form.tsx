@@ -160,7 +160,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         user_id: userId,
         company_id: companyId,
         correction_type: formData.correction_type,
-        original_time_record_id: existingRecord?.id || null,
+        time_record_id: existingRecord?.id || null,
         requested_clock_in_time,
         requested_clock_out_time,
         requested_afternoon_in_time,

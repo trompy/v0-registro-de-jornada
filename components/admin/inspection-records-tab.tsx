@@ -570,7 +570,7 @@ export function InspectionRecordsTab() {
               <div className="flex gap-2">
                 <Button
                   onClick={exportBasicReport}
-                  disabled={isExporting || data.timeRecords.length === 0}
+                  disabled={isExporting}
                   className="flex-1 bg-green-600 hover:bg-green-700"
                 >
                   <FileDown className="mr-2 h-4 w-4" />
@@ -578,7 +578,7 @@ export function InspectionRecordsTab() {
                 </Button>
                 <Button
                   onClick={exportCompleteReport}
-                  disabled={isExporting || data.timeRecords.length === 0}
+                  disabled={isExporting}
                   variant="outline"
                   className="flex-1 bg-transparent"
                 >

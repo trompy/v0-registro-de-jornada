@@ -104,10 +104,9 @@ export function InspectionRecordsTab() {
       // Obtener información de la empresa
       const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
-      // Obtener empleados
       const { data: employees } = await supabase
         .from("profiles")
-        .select("*")
+        .select("*, dni_nie, professional_category, contract_type, contracted_hours_per_week")
         .eq("company_id", companyId)
         .eq("is_active", true)
 
@@ -133,7 +132,10 @@ export function InspectionRecordsTab() {
 
       // Obtener datos de los empleados para los registros
       const userIds = [...new Set(timeRecords?.map((r) => r.user_id) || [])]
-      const { data: userProfiles } = await supabase.from("profiles").select("id, full_name, email").in("id", userIds)
+      const { data: userProfiles } = await supabase
+        .from("profiles")
+        .select("id, full_name, email, dni_nie, professional_category, contract_type, contracted_hours_per_week")
+        .in("id", userIds)
 
       // Crear un mapa de perfiles y centros de trabajo
       const profilesMap = new Map(userProfiles?.map((p) => [p.id, p]) || [])
@@ -166,7 +168,7 @@ export function InspectionRecordsTab() {
       const correctionUserIds = [...new Set(corrections?.map((c) => c.user_id) || [])]
       const { data: correctionProfiles } = await supabase
         .from("profiles")
-        .select("id, full_name, email")
+        .select("id, full_name, email, dni_nie, professional_category, contract_type, contracted_hours_per_week")
         .in("id", correctionUserIds)
 
       const correctionProfilesMap = new Map(correctionProfiles?.map((p) => [p.id, p]) || [])
@@ -195,7 +197,7 @@ export function InspectionRecordsTab() {
       const overtimeUserIds = [...new Set(overtime?.map((o) => o.user_id) || [])]
       const { data: overtimeProfiles } = await supabase
         .from("profiles")
-        .select("id, full_name, email")
+        .select("id, full_name, email, dni_nie, professional_category, contract_type, contracted_hours_per_week")
         .in("id", overtimeUserIds)
 
       const overtimeProfilesMap = new Map(overtimeProfiles?.map((p) => [p.id, p]) || [])
@@ -269,7 +271,7 @@ export function InspectionRecordsTab() {
 
     csv += "REGISTROS DE JORNADA LABORAL\n"
     csv +=
-      "Empleado (NIF/NIE),Centro de Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Total Horas,Horas Extra,Tipo Turno,Modalidad,Aceptación Digital\n"
+      "Empleado,DNI/NIE,Categoría Profesional,Tipo de Contrato,Jornada Contratada (h/sem),Centro de Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Total Horas,Horas Extra,Tipo Turno,Modalidad,Aceptación Digital\n"
 
     // Agrupar por empleado para calcular totales mensuales
     const employeeRecords = new Map<string, any[]>()
@@ -286,7 +288,10 @@ export function InspectionRecordsTab() {
     employeeRecords.forEach((records, employeeId) => {
       const employee = data.employees.find((e) => e.id === employeeId)
       const employeeName = employee?.full_name || "Sin nombre"
-      const employeeEmail = employee?.email || "Sin email"
+      const dniNie = employee?.dni_nie || "Pendiente"
+      const category = employee?.professional_category || "No especificada"
+      const contractType = employee?.contract_type || "No especificado"
+      const contractedHours = employee?.contracted_hours_per_week || 40.0
 
       let monthlyTotal = 0
 
@@ -307,11 +312,11 @@ export function InspectionRecordsTab() {
 
         monthlyTotal += Number.parseFloat(totalHours)
 
-        csv += `"${employeeName} (${employeeEmail})","${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${clockIn}","${clockOut}","${afternoonIn}","${afternoonOut}",${breakMinutes},${totalHours},${overtimeHours},${shiftType},${modality},${digitalAcceptance}\n`
+        csv += `"${employeeName}","${dniNie}","${category}","${contractType}",${contractedHours},"${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${clockIn}","${clockOut}","${afternoonIn}","${afternoonOut}",${breakMinutes},${totalHours},${overtimeHours},${shiftType},${modality},${digitalAcceptance}\n`
       })
 
       // Línea de total mensual por empleado
-      csv += `,,,,,,,,${monthlyTotal.toFixed(2)},,TOTAL MENSUAL,,\n`
+      csv += `,,,,,,,,,,,,${monthlyTotal.toFixed(2)},,TOTAL MENSUAL,,\n`
       csv += "\n"
     })
 
@@ -363,14 +368,14 @@ export function InspectionRecordsTab() {
     csv += "SECCIÓN 1: REGISTROS DE JORNADA LABORAL\n"
     csv += "=".repeat(80) + "\n"
     csv +=
-      "Empleado,NIF/Email,Centro Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Horas Trabajadas,Horas Extra,Tipo Turno,Modalidad,Geolocalización,Aceptación Digital\n"
+      "Empleado,DNI/NIE,Categoría Profesional,Tipo Contrato,Jornada Contratada (h/sem),Centro Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Horas Trabajadas,Horas Extra,Tipo Turno,Modalidad,Geolocalización,Aceptación Digital\n"
 
     data.timeRecords.forEach((record) => {
       const employee = data.employees.find((e) => e.id === record.user_id)
       const workCenter = data.workCenters.find((wc) => wc.id === record.work_center_id)
       const overtimeRecord = data.overtimeRecords.find((ot) => ot.time_record_id === record.id)
 
-      csv += `"${employee?.full_name || "Sin nombre"}","${employee?.email || "N/A"}","${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${formatLocalTime(record.clock_in_time)}","${record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"}","${record.afternoon_clock_in_time ? formatLocalTime(record.afternoon_clock_in_time) : ""}","${record.afternoon_clock_out_time ? formatLocalTime(record.afternoon_clock_out_time) : ""}",${record.break_minutes || 0},${(record.calculated_hours || record.total_hours || 0).toFixed(2)},${overtimeRecord ? overtimeRecord.overtime_hours.toFixed(2) : "0.00"},${record.afternoon_clock_in_time || record.afternoon_clock_out_time ? "Partido" : "Continuo"},${record.work_modality || "presencial"},"Lat: ${record.clock_in_latitude?.toFixed(6) || "N/A"} Lon: ${record.clock_in_longitude?.toFixed(6) || "N/A"}",${record.geolocation_consent_given ? "Aceptado" : "N/A"}\n`
+      csv += `"${employee?.full_name || "Sin nombre"}","${employee?.dni_nie || "Pendiente"}","${employee?.professional_category || "No especificada"}","${employee?.contract_type || "No especificado"}",${employee?.contracted_hours_per_week || 40.0},"${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${formatLocalTime(record.clock_in_time)}","${record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"}","${record.afternoon_clock_in_time ? formatLocalTime(record.afternoon_clock_in_time) : ""}","${record.afternoon_clock_out_time ? formatLocalTime(record.afternoon_clock_out_time) : ""}",${record.break_minutes || 0},${(record.calculated_hours || record.total_hours || 0).toFixed(2)},${overtimeRecord ? overtimeRecord.overtime_hours.toFixed(2) : "0.00"},${record.afternoon_clock_in_time || record.afternoon_clock_out_time ? "Partido" : "Continuo"},${record.work_modality || "presencial"},"Lat: ${record.clock_in_latitude?.toFixed(6) || "N/A"} Lon: ${record.clock_in_longitude?.toFixed(6) || "N/A"}",${record.geolocation_consent_given ? "Aceptado" : "N/A"}\n`
     })
 
     // SECCIÓN 2: CORRECCIONES Y MODIFICACIONES

@@ -35,7 +35,7 @@ interface InspectionData {
   companyInfo: any
 }
 
-export default function InspectionRecordsTab() {
+export function InspectionRecordsTab() {
   const supabase = createClient()
   const { toast } = useToast()
   const [data, setData] = useState<InspectionData>({
@@ -51,6 +51,7 @@ export default function InspectionRecordsTab() {
   const [dateTo, setDateTo] = useState("")
   const [selectedEmployee, setSelectedEmployee] = useState<string>("all")
   const [isExporting, setIsExporting] = useState(false)
+  const [companyId, setCompanyId] = useState<string>("")
 
   // Establecer rango de fechas por defecto (último mes)
   useEffect(() => {
@@ -63,34 +64,51 @@ export default function InspectionRecordsTab() {
   }, [])
 
   useEffect(() => {
-    if (dateFrom && dateTo) {
+    const getCompanyId = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (user) {
+        const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", user.id).single()
+        if (profile) {
+          setCompanyId(profile.company_id)
+        }
+      }
+    }
+    getCompanyId()
+  }, [])
+
+  useEffect(() => {
+    if (dateFrom && dateTo && companyId) {
       loadInspectionData()
     }
-  }, [dateFrom, dateTo, selectedEmployee])
+  }, [dateFrom, dateTo, selectedEmployee, companyId])
 
   const loadInspectionData = async () => {
+    if (!companyId) return
+
     setLoading(true)
     try {
       console.log("[v0] Cargando datos de inspección")
 
       // Obtener información de la empresa
-      const { data: company } = await supabase.from("companies").select("*").eq("id", selectedEmployee).single()
+      const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
       // Obtener empleados
       const { data: employees } = await supabase
         .from("profiles")
         .select("*")
-        .eq("company_id", selectedEmployee)
+        .eq("company_id", companyId)
         .eq("is_active", true)
 
       // Obtener centros de trabajo
-      const { data: workCenters } = await supabase.from("work_centers").select("*").eq("company_id", selectedEmployee)
+      const { data: workCenters } = await supabase.from("work_centers").select("*").eq("company_id", companyId)
 
       // Construir query de time_records con filtros
       let timeRecordsQuery = supabase
         .from("time_records")
         .select("*")
-        .eq("company_id", selectedEmployee)
+        .eq("company_id", companyId)
         .gte("clock_in_time", `${dateFrom}T00:00:00`)
         .lte("clock_in_time", `${dateTo}T23:59:59`)
         .order("clock_in_time", { ascending: false })
@@ -123,7 +141,7 @@ export default function InspectionRecordsTab() {
       let correctionsQuery = supabase
         .from("time_record_correction_requests")
         .select("*")
-        .eq("company_id", selectedEmployee)
+        .eq("company_id", companyId)
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .order("created_at", { ascending: false })
@@ -152,7 +170,7 @@ export default function InspectionRecordsTab() {
       let overtimeQuery = supabase
         .from("overtime_records")
         .select("*")
-        .eq("company_id", selectedEmployee)
+        .eq("company_id", companyId)
         .gte("date", dateFrom)
         .lte("date", dateTo)
         .order("date", { ascending: false })

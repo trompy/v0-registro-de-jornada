@@ -30,6 +30,7 @@ import { CorrectionRequestForm } from "@/components/employee/correction-request-
 import { CorrectionRequestsList } from "@/components/employee/correction-requests-list"
 import { ComprehensiveReminderSystem } from "@/components/comprehensive-reminder-system"
 import { MissedClockInReminder } from "@/components/missed-clock-in-reminder"
+import { CompanyHeader } from "@/components/company-header"
 
 export default function EmployeePage() {
   const router = useRouter()
@@ -172,7 +173,7 @@ export default function EmployeePage() {
 
   if (loading || companyLoading) {
     return (
-      <div className="flex min-h-svh items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
           <RefreshCw className="mx-auto h-8 w-8 animate-spin text-green-600" />
           <p className="mt-4 text-sm text-muted-foreground">Cargando...</p>
@@ -183,7 +184,7 @@ export default function EmployeePage() {
 
   if (!profile) {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-gradient-to-br from-red-50 via-background to-orange-50 p-6">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-red-50 via-background to-orange-50 p-6">
         <div className="w-full max-w-md space-y-6 text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/20 backdrop-blur-sm">
             <Clock className="h-8 w-8 text-white" />
@@ -204,7 +205,9 @@ export default function EmployeePage() {
   }
 
   return (
-    <div className="min-h-svh bg-gray-200 overflow-x-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-background to-cyan-50">
+      <CompanyHeader />
+
       <FCMNativeInitializer mode="headless" />
 
       <OnboardingPermissions />

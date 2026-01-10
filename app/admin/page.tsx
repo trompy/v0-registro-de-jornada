@@ -44,6 +44,7 @@ import { OvertimePolicySettings } from "@/components/admin/overtime-policy-setti
 import { AuditLogPanel } from "@/components/admin/audit-log-panel"
 import { InspectionRecordsTab } from "@/components/admin/inspection-records-tab" // Import InspectionRecordsTab
 import { EmployeeSchedulesTab } from "@/components/admin/employee-schedules-tab" // Import EmployeeSchedulesTab
+import { CompanyHeader } from "@/components/company-header"
 import { useRouter } from "next/navigation"
 
 console.log("[v0] Admin page - Platform detection:", {
@@ -370,6 +371,8 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 overflow-x-hidden">
+      <CompanyHeader />
+
       <div className="border-b bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 shadow-lg sticky top-0 z-50">
         <div className="container mx-auto px-3 py-3 sm:p-4">
           <div className="flex items-center justify-between">

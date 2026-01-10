@@ -18,6 +18,7 @@ interface CompanySettings {
   id: string
   company_name: string
   logo_url: string | null
+  cif: string | null
 }
 
 interface InvitationCode {
@@ -37,6 +38,7 @@ interface CompanySettingsTabProps {
 
 export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
   const [companyName, setCompanyName] = useState(settings?.company_name || "Mi Empresa")
+  const [cif, setCif] = useState(settings?.cif || "")
   const [logoUrl, setLogoUrl] = useState(settings?.logo_url || "")
   const [urlInput, setUrlInput] = useState(settings?.logo_url || "")
   const [isUploading, setIsUploading] = useState(false)
@@ -183,7 +185,7 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
       setLogoUrl(publicUrl)
       setUrlInput(publicUrl)
       setMessage({ type: "success", text: "Logo subido correctamente" })
-    } catch (error: any) {
+    } catch (error) {
       setMessage({
         type: "error",
         text: "Error al subir el logo. Usa la pestaña 'URL' para pegar un enlace de imagen en su lugar.",
@@ -223,6 +225,7 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
         .update({
           company_name: companyName,
           logo_url: logoUrl || null,
+          cif: cif || null,
         })
         .eq("id", profile.company_id)
 
@@ -261,7 +264,7 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
             <Building2 className="h-5 w-5" />
             Configuración de Empresa
           </CardTitle>
-          <CardDescription>Personaliza el nombre y logo de tu empresa</CardDescription>
+          <CardDescription>Personaliza el nombre, CIF y logo de tu empresa</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Company Name */}
@@ -273,6 +276,21 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
               onChange={(e) => setCompanyName(e.target.value)}
               placeholder="Mi Empresa S.L."
             />
+          </div>
+
+          {/* CIF */}
+          <div className="space-y-2">
+            <Label htmlFor="cif">CIF/NIF de la Empresa</Label>
+            <Input
+              id="cif"
+              value={cif}
+              onChange={(e) => setCif(e.target.value)}
+              placeholder="A12345678"
+              maxLength={20}
+            />
+            <p className="text-xs text-muted-foreground">
+              Obligatorio para informes oficiales de Inspección de Trabajo
+            </p>
           </div>
 
           {/* Logo Upload/URL */}

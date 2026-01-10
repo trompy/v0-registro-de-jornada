@@ -91,6 +91,16 @@ export function InspectionRecordsTab() {
     try {
       console.log("[v0] Cargando datos de inspección")
 
+      const formatDate = (date: Date) => {
+        const year = date.getFullYear()
+        const month = String(date.getMonth() + 1).padStart(2, "0")
+        const day = String(date.getDate()).padStart(2, "0")
+        return `${year}-${month}-${day}`
+      }
+
+      const formattedDateFrom = formatDate(new Date(dateFrom))
+      const formattedDateTo = formatDate(new Date(dateTo))
+
       // Obtener información de la empresa
       const { data: company } = await supabase.from("companies").select("*").eq("id", companyId).single()
 
@@ -109,8 +119,8 @@ export function InspectionRecordsTab() {
         .from("time_records")
         .select("*")
         .eq("company_id", companyId)
-        .gte("clock_in_time", `${dateFrom}T00:00:00`)
-        .lte("clock_in_time", `${dateTo}T23:59:59`)
+        .gte("clock_in_time", `${formattedDateFrom}T00:00:00`)
+        .lte("clock_in_time", `${formattedDateTo}T23:59:59`)
         .order("clock_in_time", { ascending: false })
 
       if (selectedEmployee !== "all") {
@@ -142,8 +152,8 @@ export function InspectionRecordsTab() {
         .from("time_record_correction_requests")
         .select("*")
         .eq("company_id", companyId)
-        .gte("created_at", `${dateFrom}T00:00:00`)
-        .lte("created_at", `${dateTo}T23:59:59`)
+        .gte("created_at", `${formattedDateFrom}T00:00:00`)
+        .lte("created_at", `${formattedDateTo}T23:59:59`)
         .order("created_at", { ascending: false })
 
       if (selectedEmployee !== "all") {
@@ -171,8 +181,8 @@ export function InspectionRecordsTab() {
         .from("overtime_records")
         .select("*")
         .eq("company_id", companyId)
-        .gte("date", dateFrom)
-        .lte("date", dateTo)
+        .gte("date", formattedDateFrom)
+        .lte("date", formattedDateTo)
         .order("date", { ascending: false })
 
       if (selectedEmployee !== "all") {

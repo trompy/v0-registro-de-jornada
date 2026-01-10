@@ -1,17 +1,14 @@
 "use client"
 
-import type React from "react"
-
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { createClient } from "@/lib/supabase/client"
-import { Building2, Upload, Loader2, Link, UserPlus, Copy, Check, Trash2 } from "lucide-react"
+import { Building2, Loader2, UserPlus, Copy, Check, Trash2 } from "lucide-react"
 import Image from "next/image"
 
 interface CompanySettings {
@@ -40,8 +37,6 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
   const [companyName, setCompanyName] = useState(settings?.company_name || "Mi Empresa")
   const [cif, setCif] = useState(settings?.cif || "")
   const [logoUrl, setLogoUrl] = useState(settings?.logo_url || "")
-  const [urlInput, setUrlInput] = useState(settings?.logo_url || "")
-  const [isUploading, setIsUploading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
 
@@ -145,65 +140,6 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
     }
   }
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    if (!file.type.startsWith("image/")) {
-      setMessage({ type: "error", text: "Por favor selecciona una imagen válida" })
-      return
-    }
-
-    if (file.size > 2 * 1024 * 1024) {
-      setMessage({ type: "error", text: "La imagen debe ser menor a 2MB" })
-      return
-    }
-
-    setIsUploading(true)
-    setMessage(null)
-
-    try {
-      const supabase = createClient()
-
-      const fileExt = file.name.split(".").pop()
-      const fileName = `logo-${Date.now()}.${fileExt}`
-      const filePath = `company-logos/${fileName}`
-
-      const { error: uploadError, data } = await supabase.storage.from("logos").upload(filePath, file, {
-        cacheControl: "3600",
-        upsert: false,
-      })
-
-      if (uploadError) {
-        throw new Error(`Error al subir: ${uploadError.message}`)
-      }
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("logos").getPublicUrl(filePath)
-
-      setLogoUrl(publicUrl)
-      setUrlInput(publicUrl)
-      setMessage({ type: "success", text: "Logo subido correctamente" })
-    } catch (error) {
-      setMessage({
-        type: "error",
-        text: "Error al subir el logo. Usa la pestaña 'URL' para pegar un enlace de imagen en su lugar.",
-      })
-    } finally {
-      setIsUploading(false)
-    }
-  }
-
-  const handleUseUrl = () => {
-    if (!urlInput.trim()) {
-      setMessage({ type: "error", text: "Por favor ingresa una URL válida" })
-      return
-    }
-    setLogoUrl(urlInput)
-    setMessage({ type: "success", text: "URL del logo actualizada" })
-  }
-
   const handleSave = async () => {
     setIsSaving(true)
     setMessage(null)
@@ -295,7 +231,7 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
 
           {/* Logo Upload/URL */}
           <div className="space-y-2">
-            <Label>Logo de la Empresa</Label>
+            <Label htmlFor="logo-url">Logo de la Empresa (URL)</Label>
 
             {logoUrl && (
               <div className="relative h-32 w-32 overflow-hidden rounded-lg border bg-muted mb-4">
@@ -308,89 +244,23 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
               </div>
             )}
 
-            <Tabs defaultValue="url" className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="url">
-                  <Link className="mr-2 h-4 w-4" />
-                  URL
-                </TabsTrigger>
-                <TabsTrigger value="upload">
-                  <Upload className="mr-2 h-4 w-4" />
-                  Subir Archivo
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="url" className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="logo-url">URL del Logo</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="logo-url"
-                      type="url"
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      placeholder="https://ejemplo.com/logo.png"
-                    />
-                    <Button type="button" onClick={handleUseUrl} variant="secondary">
-                      Usar URL
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Pega la URL de tu logo desde cualquier servicio de hosting de imágenes
-                  </p>
-                </div>
-              </TabsContent>
-
-              <TabsContent value="upload" className="space-y-4">
-                <div className="flex flex-col gap-4">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="logo-upload"
-                      type="file"
-                      accept="image/*"
-                      onChange={handleLogoUpload}
-                      disabled={isUploading}
-                      className="hidden"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => document.getElementById("logo-upload")?.click()}
-                      disabled={isUploading}
-                    >
-                      {isUploading ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Subiendo...
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="mr-2 h-4 w-4" />
-                          {logoUrl ? "Cambiar Logo" : "Subir Logo"}
-                        </>
-                      )}
-                    </Button>
-                    {logoUrl && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setLogoUrl("")
-                          setUrlInput("")
-                        }}
-                      >
-                        Eliminar
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Formatos: JPG, PNG, SVG. Tamaño máximo: 2MB
-                    <br />
-                    Requiere crear el bucket "logos" en Supabase Storage
-                  </p>
-                </div>
-              </TabsContent>
-            </Tabs>
+            <div className="flex gap-2">
+              <Input
+                id="logo-url"
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://ejemplo.com/logo.png"
+              />
+              {logoUrl && (
+                <Button type="button" variant="ghost" onClick={() => setLogoUrl("")}>
+                  Eliminar
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Pega la URL de tu logo desde cualquier servicio de hosting de imágenes como Imgur, Cloudinary, etc.
+            </p>
           </div>
 
           {/* Message */}
@@ -407,7 +277,7 @@ export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
           )}
 
           {/* Save Button */}
-          <Button onClick={handleSave} disabled={isSaving || isUploading} className="w-full">
+          <Button onClick={handleSave} disabled={isSaving} className="w-full">
             {isSaving ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

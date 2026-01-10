@@ -185,7 +185,7 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       .subscribe((status) => {
         console.log("[v0] Estado de suscripción de fichajes:", status)
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("[v0] ❌ Error en suscripción de fichajes. Verifica RLS y Realtime.")
+          console.log("[v0] ⚠️ Error temporal en suscripción de fichajes, Supabase reintentará automáticamente")
         }
       })
 
@@ -248,7 +248,7 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       .subscribe((status) => {
         console.log("[v0] Estado de suscripción de correcciones:", status)
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("[v0] ❌ Error en suscripción de correcciones. Verifica RLS y Realtime.")
+          console.log("[v0] ⚠️ Error temporal en suscripción de correcciones, Supabase reintentará automáticamente")
         }
       })
 

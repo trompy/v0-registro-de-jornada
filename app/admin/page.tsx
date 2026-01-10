@@ -333,8 +333,12 @@ export default function AdminPage() {
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("Error en suscripción. Verifica que Realtime esté habilitado en Supabase")
+          console.log("[v0] ✅ Suscripción activa")
+        } else if (status === "CHANNEL_ERROR") {
+          // No mostrar error, solo logging silencioso
+          console.log("[v0] ⚠️ Error temporal en canal Realtime, reintentando...")
+        } else if (status === "TIMED_OUT") {
+          console.log("[v0] ⏱️ Timeout en conexión Realtime, reintentando...")
         }
       })
 

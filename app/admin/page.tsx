@@ -36,7 +36,7 @@ import { CompanySwitcher } from "@/components/company-switcher"
 import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { Capacitor } from "@capacitor/core"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
-import { CompanyManagementTab } from "@/components/admin/company-management-tab" // Import CompanyManagementTab
+import { CompanySettingsTab } from "@/components/admin/company-settings-tab" // Replace CompanyManagementTab with CompanySettingsTab
 import { CorrectionRequestsReviewTab } from "@/components/admin/correction-requests-review-tab"
 import { ToleranceSettingsTab } from "@/components/admin/tolerance-settings-tab"
 import { OvertimeManagementTab } from "@/components/admin/overtime-management-tab"
@@ -982,7 +982,7 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="company" className="space-y-6 mt-6">
-            <CompanyManagementTab companyId={selectedCompanyId} />
+            <CompanySettingsTab settings={companySettings} />
           </TabsContent>
 
           {/* Add EmployeeSchedulesTab Content */}

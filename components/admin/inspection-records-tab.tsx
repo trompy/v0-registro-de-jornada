@@ -242,9 +242,15 @@ export function InspectionRecordsTab() {
       return formatInTimeZone(new Date(dateStr), timezone, "dd/MM/yyyy HH:mm", { locale: es })
     }
 
-    const formatDateOnly = (dateStr: string | null) => {
+    const formatDateOnly = (dateStr: string | null | Date) => {
       if (!dateStr) return ""
       return formatInTimeZone(new Date(dateStr), timezone, "dd/MM/yyyy", { locale: es })
+    }
+
+    const csvEscape = (value: string | number | null | undefined): string => {
+      if (value === null || value === undefined) return '""'
+      const str = String(value)
+      return `"${str.replace(/"/g, '""')}"`
     }
 
     // REQUISITOS LEGALES OBLIGATORIOS:
@@ -268,10 +274,9 @@ export function InspectionRecordsTab() {
     csv += "Conservación 4 años:,✓ Cumple\n"
     csv += "Disponibilidad inmediata:,✓ Cumple\n"
     csv += "\n"
-
     csv += "REGISTROS DE JORNADA LABORAL\n"
     csv +=
-      "Empleado,DNI/NIE,Categoría Profesional,Tipo de Contrato,Jornada Contratada (h/sem),Centro de Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Total Horas,Horas Extra,Tipo Turno,Modalidad,Aceptación Digital\n"
+      '"Empleado","DNI/NIE","Categoría Profesional","Tipo de Contrato","Jornada Contratada (h/sem)","Centro de Trabajo","Fecha","Entrada Mañana","Salida Mañana","Entrada Tarde","Salida Tarde","Pausas (min)","Total Horas","Horas Extra","Tipo Turno","Modalidad","Aceptación Digital"\n'
 
     // Agrupar por empleado para calcular totales mensuales
     const employeeRecords = new Map<string, any[]>()
@@ -312,11 +317,11 @@ export function InspectionRecordsTab() {
 
         monthlyTotal += Number.parseFloat(totalHours)
 
-        csv += `"${employeeName}","${dniNie}","${category}","${contractType}",${contractedHours},"${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${clockIn}","${clockOut}","${afternoonIn}","${afternoonOut}",${breakMinutes},${totalHours},${overtimeHours},${shiftType},${modality},${digitalAcceptance}\n`
+        csv += `${csvEscape(employeeName)},${csvEscape(dniNie)},${csvEscape(category)},${csvEscape(contractType)},${csvEscape(contractedHours)},${csvEscape(workCenter?.name || "N/A")},${csvEscape(formatDateOnly(record.clock_in_time))},${csvEscape(clockIn)},${csvEscape(clockOut)},${csvEscape(afternoonIn)},${csvEscape(afternoonOut)},${csvEscape(breakMinutes)},${csvEscape(totalHours)},${csvEscape(overtimeHours)},${csvEscape(shiftType)},${csvEscape(modality)},${csvEscape(digitalAcceptance)}\n`
       })
 
       // Línea de total mensual por empleado
-      csv += `,,,,,,,,,,,,${monthlyTotal.toFixed(2)},,TOTAL MENSUAL,,\n`
+      csv += `"","","","","","","","","","","","",${csvEscape(monthlyTotal.toFixed(2))},"","TOTAL MENSUAL","",""\n`
       csv += "\n"
     })
 
@@ -350,9 +355,15 @@ export function InspectionRecordsTab() {
       return formatInTimeZone(new Date(dateStr), timezone, "dd/MM/yyyy HH:mm", { locale: es })
     }
 
-    const formatDateOnly = (dateStr: string | null) => {
+    const formatDateOnly = (dateStr: string | null | Date) => {
       if (!dateStr) return ""
       return formatInTimeZone(new Date(dateStr), timezone, "dd/MM/yyyy", { locale: es })
+    }
+
+    const csvEscape = (value: string | number | null | undefined): string => {
+      if (value === null || value === undefined) return '""'
+      const str = String(value)
+      return `"${str.replace(/"/g, '""')}"`
     }
 
     let csv = "INFORME COMPLETO DE REGISTRO HORARIO - INSPECCIÓN DE TRABAJO\n"
@@ -368,14 +379,33 @@ export function InspectionRecordsTab() {
     csv += "SECCIÓN 1: REGISTROS DE JORNADA LABORAL\n"
     csv += "=".repeat(80) + "\n"
     csv +=
-      "Empleado,DNI/NIE,Categoría Profesional,Tipo Contrato,Jornada Contratada (h/sem),Centro Trabajo,Fecha,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Pausas (min),Horas Trabajadas,Horas Extra,Tipo Turno,Modalidad,Geolocalización,Aceptación Digital\n"
+      '"Empleado","DNI/NIE","Categoría Profesional","Tipo Contrato","Jornada Contratada (h/sem)","Centro Trabajo","Fecha","Entrada Mañana","Salida Mañana","Entrada Tarde","Salida Tarde","Pausas (min)","Horas Trabajadas","Horas Extra","Tipo Turno","Modalidad","Geolocalización","Aceptación Digital"\n'
 
     data.timeRecords.forEach((record) => {
       const employee = data.employees.find((e) => e.id === record.user_id)
       const workCenter = data.workCenters.find((wc) => wc.id === record.work_center_id)
       const overtimeRecord = data.overtimeRecords.find((ot) => ot.time_record_id === record.id)
 
-      csv += `"${employee?.full_name || "Sin nombre"}","${employee?.dni_nie || "Pendiente"}","${employee?.professional_category || "No especificada"}","${employee?.contract_type || "No especificado"}",${employee?.contracted_hours_per_week || 40.0},"${workCenter?.name || "N/A"}",${formatDateOnly(record.clock_in_time)},"${formatLocalTime(record.clock_in_time)}","${record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"}","${record.afternoon_clock_in_time ? formatLocalTime(record.afternoon_clock_in_time) : ""}","${record.afternoon_clock_out_time ? formatLocalTime(record.afternoon_clock_out_time) : ""}",${record.break_minutes || 0},${(record.calculated_hours || record.total_hours || 0).toFixed(2)},${overtimeRecord ? overtimeRecord.overtime_hours.toFixed(2) : "0.00"},${record.afternoon_clock_in_time || record.afternoon_clock_out_time ? "Partido" : "Continuo"},${record.work_modality || "presencial"},"Lat: ${record.clock_in_latitude?.toFixed(6) || "N/A"} Lon: ${record.clock_in_longitude?.toFixed(6) || "N/A"}",${record.geolocation_consent_given ? "Aceptado" : "N/A"}\n`
+      const employeeName = employee?.full_name || "Sin nombre"
+      const dniNie = employee?.dni_nie || "Pendiente"
+      const category = employee?.professional_category || "No especificada"
+      const contractType = employee?.contract_type || "No especificado"
+      const contractedHours = employee?.contracted_hours_per_week || 40.0
+      const workCenterName = workCenter?.name || "N/A"
+      const date = formatDateOnly(record.clock_in_time)
+      const clockIn = formatLocalTime(record.clock_in_time)
+      const clockOut = record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"
+      const afternoonIn = record.afternoon_clock_in_time ? formatLocalTime(record.afternoon_clock_in_time) : ""
+      const afternoonOut = record.afternoon_clock_out_time ? formatLocalTime(record.afternoon_clock_out_time) : ""
+      const breakMinutes = record.break_minutes || 0
+      const totalHours = (record.calculated_hours || record.total_hours || 0).toFixed(2)
+      const overtimeHours = overtimeRecord ? overtimeRecord.overtime_hours.toFixed(2) : "0.00"
+      const shiftType = record.afternoon_clock_in_time || record.afternoon_clock_out_time ? "Partido" : "Continuo"
+      const modality = record.work_modality || "presencial"
+      const geolocation = `Lat: ${record.clock_in_latitude?.toFixed(6) || "N/A"} Lon: ${record.clock_in_longitude?.toFixed(6) || "N/A"}`
+      const digitalAcceptance = record.geolocation_consent_given ? "Aceptado" : "N/A"
+
+      csv += `${csvEscape(employeeName)},${csvEscape(dniNie)},${csvEscape(category)},${csvEscape(contractType)},${csvEscape(contractedHours)},${csvEscape(workCenterName)},${csvEscape(date)},${csvEscape(clockIn)},${csvEscape(clockOut)},${csvEscape(afternoonIn)},${csvEscape(afternoonOut)},${csvEscape(breakMinutes)},${csvEscape(totalHours)},${csvEscape(overtimeHours)},${csvEscape(shiftType)},${csvEscape(modality)},${csvEscape(geolocation)},${csvEscape(digitalAcceptance)}\n`
     })
 
     // SECCIÓN 2: CORRECCIONES Y MODIFICACIONES
@@ -383,13 +413,23 @@ export function InspectionRecordsTab() {
     csv += "=".repeat(80) + "\n"
     csv += "SECCIÓN 2: CORRECCIONES Y MODIFICACIONES (TRAZABILIDAD)\n"
     csv += "=".repeat(80) + "\n"
-    csv += "Empleado,Tipo Corrección,Fecha Solicitada,Fecha Aprobación,Aprobado Por,Estado,Motivo,Observaciones Admin\n"
+    csv +=
+      '"Empleado","Tipo Corrección","Fecha Solicitada","Fecha Aprobación","Aprobado Por","Estado","Motivo","Observaciones Admin"\n'
 
     data.correctionRequests.forEach((correction) => {
       const employee = data.employees.find((e) => e.id === correction.user_id)
       const reviewer = data.employees.find((e) => e.id === correction.reviewed_by)
 
-      csv += `"${employee?.full_name || "Sin nombre"}","${correction.correction_type}",${formatLocalTime(correction.created_at)},${correction.reviewed_at ? formatLocalTime(correction.reviewed_at) : "Pendiente"},"${reviewer?.full_name || "N/A"}",${correction.status},"${correction.reason?.replace(/"/g, '""') || "N/A"}","${correction.admin_notes?.replace(/"/g, '""') || "N/A"}"\n`
+      const employeeName = employee?.full_name || "Sin nombre"
+      const correctionType = correction.correction_type
+      const createdAt = formatLocalTime(correction.created_at)
+      const reviewedAt = correction.reviewed_at ? formatLocalTime(correction.reviewed_at) : "Pendiente"
+      const reviewerName = reviewer?.full_name || "N/A"
+      const status = correction.status
+      const reason = correction.reason || "N/A"
+      const adminNotes = correction.admin_notes || "N/A"
+
+      csv += `${csvEscape(employeeName)},${csvEscape(correctionType)},${csvEscape(createdAt)},${csvEscape(reviewedAt)},${csvEscape(reviewerName)},${csvEscape(status)},${csvEscape(reason)},${csvEscape(adminNotes)}\n`
     })
 
     // SECCIÓN 3: HORAS EXTRAORDINARIAS Y VALIDACIÓN
@@ -398,13 +438,25 @@ export function InspectionRecordsTab() {
     csv += "SECCIÓN 3: HORAS EXTRAORDINARIAS Y VALIDACIÓN LEGAL\n"
     csv += "=".repeat(80) + "\n"
     csv +=
-      "Empleado,Fecha,Horas Regulares,Horas Extra Diurnas,Horas Extra Nocturnas,Total Horas Extra,Estado,Aprobado Por,Fecha Aprobación,Tipo Compensación,Tasa Compensación\n"
+      '"Empleado","Fecha","Horas Regulares","Horas Extra Diurnas","Horas Extra Nocturnas","Total Horas Extra","Estado","Aprobado Por","Fecha Aprobación","Tipo Compensación","Tasa Compensación"\n'
 
     data.overtimeRecords.forEach((overtime) => {
       const employee = data.employees.find((e) => e.id === overtime.user_id)
       const approver = data.employees.find((e) => e.id === overtime.approved_by)
 
-      csv += `"${employee?.full_name || "Sin nombre"}",${formatDateOnly(overtime.date)},${overtime.regular_hours.toFixed(2)},${overtime.daytime_overtime.toFixed(2)},${overtime.nighttime_overtime.toFixed(2)},${overtime.overtime_hours.toFixed(2)},${overtime.status},"${approver?.full_name || "Pendiente"}",${overtime.approved_at ? formatLocalTime(overtime.approved_at) : "Pendiente"},${overtime.compensation_type || "Pendiente"},${overtime.compensation_rate?.toFixed(2) || "N/A"}\n`
+      const employeeName = employee?.full_name || "Sin nombre"
+      const date = formatDateOnly(overtime.date)
+      const regularHours = overtime.regular_hours.toFixed(2)
+      const daytimeOvertime = overtime.daytime_overtime.toFixed(2)
+      const nighttimeOvertime = overtime.nighttime_overtime.toFixed(2)
+      const totalOvertime = overtime.overtime_hours.toFixed(2)
+      const status = overtime.status
+      const approverName = approver?.full_name || "Pendiente"
+      const approvedAt = overtime.approved_at ? formatLocalTime(overtime.approved_at) : "Pendiente"
+      const compensationType = overtime.compensation_type || "Pendiente"
+      const compensationRate = overtime.compensation_rate?.toFixed(2) || "N/A"
+
+      csv += `${csvEscape(employeeName)},${csvEscape(date)},${csvEscape(regularHours)},${csvEscape(daytimeOvertime)},${csvEscape(nighttimeOvertime)},${csvEscape(totalOvertime)},${csvEscape(status)},${csvEscape(approverName)},${csvEscape(approvedAt)},${csvEscape(compensationType)},${csvEscape(compensationRate)}\n`
     })
 
     // SECCIÓN 4: RESUMEN ESTADÍSTICO Y CUMPLIMIENTO

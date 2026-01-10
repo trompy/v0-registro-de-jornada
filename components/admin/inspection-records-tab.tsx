@@ -250,6 +250,7 @@ export function InspectionRecordsTab() {
     const csvEscape = (value: string | number | null | undefined): string => {
       if (value === null || value === undefined) return '""'
       const str = String(value)
+      // Escapar comillas dobles duplicándolas
       return `"${str.replace(/"/g, '""')}"`
     }
 
@@ -263,20 +264,20 @@ export function InspectionRecordsTab() {
     // 7. Firma o aceptación digital del trabajador ✓
 
     let csv = "INFORME DE REGISTRO HORARIO - INSPECCIÓN DE TRABAJO\n"
-    csv += `Empresa:,${data.companyInfo?.company_name || "N/A"}\n`
-    csv += `Período:,${dateFrom ? formatDateOnly(dateFrom) : "N/A"} - ${dateTo ? formatDateOnly(dateTo) : "N/A"}\n`
-    csv += `Fecha de generación:,${formatLocalTime(new Date().toISOString())}\n`
-    csv += `Sistema de registro:,Digital con geolocalización y trazabilidad\n`
+    csv += `Empresa:;${csvEscape(data.companyInfo?.company_name || "N/A")}\n`
+    csv += `Período:;${csvEscape(`${dateFrom ? formatDateOnly(dateFrom) : "N/A"} - ${dateTo ? formatDateOnly(dateTo) : "N/A"}`)}\n`
+    csv += `Fecha de generación:;${csvEscape(formatLocalTime(new Date().toISOString()))}\n`
+    csv += `Sistema de registro:;${csvEscape("Digital con geolocalización y trazabilidad")}\n`
     csv += "\n"
     csv += "CUMPLIMIENTO NORMATIVO\n"
-    csv += "Real Decreto-ley 8/2019:,✓ Cumple\n"
-    csv += "Registro diario obligatorio:,✓ Cumple\n"
-    csv += "Conservación 4 años:,✓ Cumple\n"
-    csv += "Disponibilidad inmediata:,✓ Cumple\n"
+    csv += `Real Decreto-ley 8/2019:;${csvEscape("✓ Cumple")}\n`
+    csv += `Registro diario obligatorio:;${csvEscape("✓ Cumple")}\n`
+    csv += `Conservación 4 años:;${csvEscape("✓ Cumple")}\n`
+    csv += `Disponibilidad inmediata:;${csvEscape("✓ Cumple")}\n`
     csv += "\n"
     csv += "REGISTROS DE JORNADA LABORAL\n"
     csv +=
-      '"Empleado","DNI/NIE","Categoría Profesional","Tipo de Contrato","Jornada Contratada (h/sem)","Centro de Trabajo","Fecha","Entrada Mañana","Salida Mañana","Entrada Tarde","Salida Tarde","Pausas (min)","Total Horas","Horas Extra","Tipo Turno","Modalidad","Aceptación Digital"\n'
+      '"Empleado";"DNI/NIE";"Categoría Profesional";"Tipo de Contrato";"Jornada Contratada (h/sem)";"Centro de Trabajo";"Fecha";"Entrada Mañana";"Salida Mañana";"Entrada Tarde";"Salida Tarde";"Pausas (min)";"Total Horas";"Horas Extra";"Tipo Turno";"Modalidad";"Aceptación Digital"\n'
 
     // Agrupar por empleado para calcular totales mensuales
     const employeeRecords = new Map<string, any[]>()
@@ -317,20 +318,20 @@ export function InspectionRecordsTab() {
 
         monthlyTotal += Number.parseFloat(totalHours)
 
-        csv += `${csvEscape(employeeName)},${csvEscape(dniNie)},${csvEscape(category)},${csvEscape(contractType)},${csvEscape(contractedHours)},${csvEscape(workCenter?.name || "N/A")},${csvEscape(formatDateOnly(record.clock_in_time))},${csvEscape(clockIn)},${csvEscape(clockOut)},${csvEscape(afternoonIn)},${csvEscape(afternoonOut)},${csvEscape(breakMinutes)},${csvEscape(totalHours)},${csvEscape(overtimeHours)},${csvEscape(shiftType)},${csvEscape(modality)},${csvEscape(digitalAcceptance)}\n`
+        csv += `${csvEscape(employeeName)};${csvEscape(dniNie)};${csvEscape(category)};${csvEscape(contractType)};${csvEscape(contractedHours)};${csvEscape(workCenter?.name || "N/A")};${csvEscape(formatDateOnly(record.clock_in_time))};${csvEscape(clockIn)};${csvEscape(clockOut)};${csvEscape(afternoonIn)};${csvEscape(afternoonOut)};${csvEscape(breakMinutes)};${csvEscape(totalHours)};${csvEscape(overtimeHours)};${csvEscape(shiftType)};${csvEscape(modality)};${csvEscape(digitalAcceptance)}\n`
       })
 
       // Línea de total mensual por empleado
-      csv += `"","","","","","","","","","","","",${csvEscape(monthlyTotal.toFixed(2))},"","TOTAL MENSUAL","",""\n`
+      csv += `"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";"${""}";${csvEscape(monthlyTotal.toFixed(2))};"${""}";"${""}";"TOTAL MENSUAL";"${""}";"${""}";\n`
       csv += "\n"
     })
 
     // Resumen final
     csv += "\nRESUMEN ESTADÍSTICO\n"
-    csv += `Total empleados:,${data.employees.length}\n`
-    csv += `Total registros:,${data.timeRecords.length}\n`
-    csv += `Total correcciones:,${data.correctionRequests.length}\n`
-    csv += `Total horas extras:,${data.overtimeRecords.reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0).toFixed(2)}\n`
+    csv += `Total empleados:;${csvEscape(data.employees.length)}\n`
+    csv += `Total registros:;${csvEscape(data.timeRecords.length)}\n`
+    csv += `Total correcciones:;${csvEscape(data.correctionRequests.length)}\n`
+    csv += `Total horas extras:;${csvEscape(data.overtimeRecords.reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0).toFixed(2))}\n`
 
     csv += "\n"
     csv += "DECLARACIÓN DE VERACIDAD\n"
@@ -367,19 +368,19 @@ export function InspectionRecordsTab() {
     }
 
     let csv = "INFORME COMPLETO DE REGISTRO HORARIO - INSPECCIÓN DE TRABAJO\n"
-    csv += "=".repeat(80) + "\n"
-    csv += `Empresa:,${data.companyInfo?.company_name || "N/A"}\n`
-    csv += `Período de inspección:,${dateFrom ? formatDateOnly(dateFrom) : "N/A"} - ${dateTo ? formatDateOnly(dateTo) : "N/A"}\n`
-    csv += `Fecha y hora de generación:,${formatLocalTime(new Date().toISOString())}\n`
-    csv += `Sistema de registro:,Digital con geolocalización GPS y firma electrónica\n`
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += `Empresa:;${csvEscape(data.companyInfo?.company_name || "N/A")}\n`
+    csv += `Período de inspección:;${csvEscape(`${dateFrom ? formatDateOnly(dateFrom) : "N/A"} - ${dateTo ? formatDateOnly(dateTo) : "N/A"}`)}\n`
+    csv += `Fecha y hora de generación:;${csvEscape(formatLocalTime(new Date().toISOString()))}\n`
+    csv += `Sistema de registro:;${csvEscape("Digital con geolocalización GPS y firma electrónica")}\n`
     csv += "\n"
 
     // SECCIÓN 1: REGISTROS DE JORNADA
-    csv += "=".repeat(80) + "\n"
+    csv += "=" + "=".repeat(79) + "\n"
     csv += "SECCIÓN 1: REGISTROS DE JORNADA LABORAL\n"
-    csv += "=".repeat(80) + "\n"
+    csv += "=" + "=".repeat(79) + "\n"
     csv +=
-      '"Empleado","DNI/NIE","Categoría Profesional","Tipo Contrato","Jornada Contratada (h/sem)","Centro Trabajo","Fecha","Entrada Mañana","Salida Mañana","Entrada Tarde","Salida Tarde","Pausas (min)","Horas Trabajadas","Horas Extra","Tipo Turno","Modalidad","Geolocalización","Aceptación Digital"\n'
+      '"Empleado";"DNI/NIE";"Categoría Profesional";"Tipo Contrato";"Jornada Contratada (h/sem)";"Centro Trabajo";"Fecha";"Entrada Mañana";"Salida Mañana";"Entrada Tarde";"Salida Tarde";"Pausas (min)";"Horas Trabajadas";"Horas Extra";"Tipo Turno";"Modalidad";"Geolocalización";"Aceptación Digital"\n'
 
     data.timeRecords.forEach((record) => {
       const employee = data.employees.find((e) => e.id === record.user_id)
@@ -391,8 +392,7 @@ export function InspectionRecordsTab() {
       const category = employee?.professional_category || "No especificada"
       const contractType = employee?.contract_type || "No especificado"
       const contractedHours = employee?.contracted_hours_per_week || 40.0
-      const workCenterName = workCenter?.name || "N/A"
-      const date = formatDateOnly(record.clock_in_time)
+
       const clockIn = formatLocalTime(record.clock_in_time)
       const clockOut = record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"
       const afternoonIn = record.afternoon_clock_in_time ? formatLocalTime(record.afternoon_clock_in_time) : ""
@@ -400,122 +400,94 @@ export function InspectionRecordsTab() {
       const breakMinutes = record.break_minutes || 0
       const totalHours = (record.calculated_hours || record.total_hours || 0).toFixed(2)
       const overtimeHours = overtimeRecord ? overtimeRecord.overtime_hours.toFixed(2) : "0.00"
-      const shiftType = record.afternoon_clock_in_time || record.afternoon_clock_out_time ? "Partido" : "Continuo"
+      const shiftType = afternoonIn || afternoonOut ? "Partido" : "Continuo"
       const modality = record.work_modality || "presencial"
-      const geolocation = `Lat: ${record.clock_in_latitude?.toFixed(6) || "N/A"} Lon: ${record.clock_in_longitude?.toFixed(6) || "N/A"}`
-      const digitalAcceptance = record.geolocation_consent_given ? "Aceptado" : "N/A"
+      const geoLocation =
+        record.clock_in_latitude && record.clock_in_longitude
+          ? `${record.clock_in_latitude.toFixed(6)}, ${record.clock_in_longitude.toFixed(6)}`
+          : "No disponible"
+      const digitalAcceptance = record.geolocation_consent_given ? "Aceptado" : "No aplicable"
 
-      csv += `${csvEscape(employeeName)},${csvEscape(dniNie)},${csvEscape(category)},${csvEscape(contractType)},${csvEscape(contractedHours)},${csvEscape(workCenterName)},${csvEscape(date)},${csvEscape(clockIn)},${csvEscape(clockOut)},${csvEscape(afternoonIn)},${csvEscape(afternoonOut)},${csvEscape(breakMinutes)},${csvEscape(totalHours)},${csvEscape(overtimeHours)},${csvEscape(shiftType)},${csvEscape(modality)},${csvEscape(geolocation)},${csvEscape(digitalAcceptance)}\n`
+      csv += `${csvEscape(employeeName)};${csvEscape(dniNie)};${csvEscape(category)};${csvEscape(contractType)};${csvEscape(contractedHours)};${csvEscape(workCenter?.name || "N/A")};${csvEscape(formatDateOnly(record.clock_in_time))};${csvEscape(clockIn)};${csvEscape(clockOut)};${csvEscape(afternoonIn)};${csvEscape(afternoonOut)};${csvEscape(breakMinutes)};${csvEscape(totalHours)};${csvEscape(overtimeHours)};${csvEscape(shiftType)};${csvEscape(modality)};${csvEscape(geoLocation)};${csvEscape(digitalAcceptance)}\n`
     })
 
-    // SECCIÓN 2: CORRECCIONES Y MODIFICACIONES
+    // SECCIÓN 2: SOLICITUDES DE CORRECCIÓN
     csv += "\n"
-    csv += "=".repeat(80) + "\n"
-    csv += "SECCIÓN 2: CORRECCIONES Y MODIFICACIONES (TRAZABILIDAD)\n"
-    csv += "=".repeat(80) + "\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += "SECCIÓN 2: SOLICITUDES DE CORRECCIÓN DE FICHAJES\n"
+    csv += "=" + "=".repeat(79) + "\n"
     csv +=
-      '"Empleado","Tipo Corrección","Fecha Solicitada","Fecha Aprobación","Aprobado Por","Estado","Motivo","Observaciones Admin"\n'
+      '"Empleado";"Fecha Solicitud";"Tipo Corrección";"Fecha Turno";"Motivo";"Estado";"Revisado Por";"Fecha Revisión";"Notas Admin"\n'
 
-    data.correctionRequests.forEach((correction) => {
-      const employee = data.employees.find((e) => e.id === correction.user_id)
-      const reviewer = data.employees.find((e) => e.id === correction.reviewed_by)
+    data.correctionRequests.forEach((request) => {
+      const employee = data.employees.find((e) => e.id === request.user_id)
+      const reviewer = request.reviewed_by ? data.employees.find((e) => e.id === request.reviewed_by) : null
 
-      const employeeName = employee?.full_name || "Sin nombre"
-      const correctionType = correction.correction_type
-      const createdAt = formatLocalTime(correction.created_at)
-      const reviewedAt = correction.reviewed_at ? formatLocalTime(correction.reviewed_at) : "Pendiente"
-      const reviewerName = reviewer?.full_name || "N/A"
-      const status = correction.status
-      const reason = correction.reason || "N/A"
-      const adminNotes = correction.admin_notes || "N/A"
-
-      csv += `${csvEscape(employeeName)},${csvEscape(correctionType)},${csvEscape(createdAt)},${csvEscape(reviewedAt)},${csvEscape(reviewerName)},${csvEscape(status)},${csvEscape(reason)},${csvEscape(adminNotes)}\n`
+      csv += `${csvEscape(employee?.full_name || "Sin nombre")};${csvEscape(formatLocalTime(request.created_at))};${csvEscape(request.correction_type)};${csvEscape(formatDateOnly(request.requested_clock_in_time || request.created_at))};${csvEscape(request.reason || "")};${csvEscape(request.status)};${csvEscape(reviewer?.full_name || "")};${csvEscape(request.reviewed_at ? formatLocalTime(request.reviewed_at) : "")};${csvEscape(request.admin_notes || "")}\n`
     })
 
-    // SECCIÓN 3: HORAS EXTRAORDINARIAS Y VALIDACIÓN
+    // SECCIÓN 3: HORAS EXTRAORDINARIAS
     csv += "\n"
-    csv += "=".repeat(80) + "\n"
-    csv += "SECCIÓN 3: HORAS EXTRAORDINARIAS Y VALIDACIÓN LEGAL\n"
-    csv += "=".repeat(80) + "\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += "SECCIÓN 3: REGISTRO DE HORAS EXTRAORDINARIAS\n"
+    csv += "=" + "=".repeat(79) + "\n"
     csv +=
-      '"Empleado","Fecha","Horas Regulares","Horas Extra Diurnas","Horas Extra Nocturnas","Total Horas Extra","Estado","Aprobado Por","Fecha Aprobación","Tipo Compensación","Tasa Compensación"\n'
+      '"Empleado";"Fecha";"Horas Regulares";"Horas Extra";"Horas Extra Diurnas";"Horas Extra Nocturnas";"Estado";"Aprobado Por";"Fecha Aprobación"\n'
 
     data.overtimeRecords.forEach((overtime) => {
       const employee = data.employees.find((e) => e.id === overtime.user_id)
-      const approver = data.employees.find((e) => e.id === overtime.approved_by)
+      const approver = overtime.approved_by ? data.employees.find((e) => e.id === overtime.approved_by) : null
 
-      const employeeName = employee?.full_name || "Sin nombre"
-      const date = formatDateOnly(overtime.date)
-      const regularHours = overtime.regular_hours.toFixed(2)
-      const daytimeOvertime = overtime.daytime_overtime.toFixed(2)
-      const nighttimeOvertime = overtime.nighttime_overtime.toFixed(2)
-      const totalOvertime = overtime.overtime_hours.toFixed(2)
-      const status = overtime.status
-      const approverName = approver?.full_name || "Pendiente"
-      const approvedAt = overtime.approved_at ? formatLocalTime(overtime.approved_at) : "Pendiente"
-      const compensationType = overtime.compensation_type || "Pendiente"
-      const compensationRate = overtime.compensation_rate?.toFixed(2) || "N/A"
-
-      csv += `${csvEscape(employeeName)},${csvEscape(date)},${csvEscape(regularHours)},${csvEscape(daytimeOvertime)},${csvEscape(nighttimeOvertime)},${csvEscape(totalOvertime)},${csvEscape(status)},${csvEscape(approverName)},${csvEscape(approvedAt)},${csvEscape(compensationType)},${csvEscape(compensationRate)}\n`
+      csv += `${csvEscape(employee?.full_name || "Sin nombre")};${csvEscape(formatDateOnly(overtime.date))};${csvEscape(overtime.regular_hours)};${csvEscape(overtime.overtime_hours)};${csvEscape(overtime.daytime_overtime || 0)};${csvEscape(overtime.nighttime_overtime || 0)};${csvEscape(overtime.status)};${csvEscape(approver?.full_name || "")};${csvEscape(overtime.approved_at ? formatLocalTime(overtime.approved_at) : "")}\n`
     })
 
-    // SECCIÓN 4: RESUMEN ESTADÍSTICO Y CUMPLIMIENTO
+    // RESUMEN Y DECLARACIÓN
     csv += "\n"
-    csv += "=".repeat(80) + "\n"
-    csv += "SECCIÓN 4: RESUMEN ESTADÍSTICO Y CUMPLIMIENTO LEGAL\n"
-    csv += "=".repeat(80) + "\n"
-    csv += "\nMÉTRICAS GENERALES\n"
-    csv += `Total de empleados registrados:,${data.employees.length}\n`
-    csv += `Total de registros de jornada:,${data.timeRecords.length}\n`
-    csv += `Total de solicitudes de corrección:,${data.correctionRequests.length}\n`
-    csv += `Correcciones aprobadas:,${data.correctionRequests.filter((c) => c.status === "approved").length}\n`
-    csv += `Correcciones rechazadas:,${data.correctionRequests.filter((c) => c.status === "rejected").length}\n`
-    csv += `Correcciones pendientes:,${data.correctionRequests.filter((c) => c.status === "pending").length}\n`
-    csv += `Total de horas extraordinarias:,${data.overtimeRecords.reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0).toFixed(2)}\n`
-    csv += `Horas extra aprobadas:,${data.overtimeRecords
-      .filter((ot) => ot.status === "approved")
-      .reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0)
-      .toFixed(2)}\n`
-    csv += `Horas extra pendientes:,${data.overtimeRecords
-      .filter((ot) => ot.status === "pending")
-      .reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0)
-      .toFixed(2)}\n`
-
-    csv += "\nCUMPLIMIENTO NORMATIVO\n"
-    csv += "Real Decreto-ley 8/2019 - Art. 34.9:,✓ CUMPLE\n"
-    csv += "Registro diario de jornada:,✓ CUMPLE\n"
-    csv += "Sistema digital fiable:,✓ CUMPLE\n"
-    csv += "Conservación 4 años:,✓ CUMPLE\n"
-    csv += "Disponibilidad inmediata para Inspección:,✓ CUMPLE\n"
-    csv += "Trazabilidad de modificaciones:,✓ CUMPLE\n"
-    csv += "Protección de datos (RGPD):,✓ CUMPLE\n"
-    csv += "Geolocalización con consentimiento:,✓ CUMPLE\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += "RESUMEN ESTADÍSTICO\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += `Total empleados:;${csvEscape(data.employees.length)}\n`
+    csv += `Total registros de jornada:;${csvEscape(data.timeRecords.length)}\n`
+    csv += `Total solicitudes de corrección:;${csvEscape(data.correctionRequests.length)}\n`
+    csv += `Correcciones pendientes:;${csvEscape(data.correctionRequests.filter((r) => r.status === "pending").length)}\n`
+    csv += `Correcciones aprobadas:;${csvEscape(data.correctionRequests.filter((r) => r.status === "approved").length)}\n`
+    csv += `Correcciones rechazadas:;${csvEscape(data.correctionRequests.filter((r) => r.status === "rejected").length)}\n`
+    csv += `Total horas extras:;${csvEscape(data.overtimeRecords.reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0).toFixed(2))}\n`
+    csv += `Horas extras pendientes aprobación:;${csvEscape(
+      data.overtimeRecords
+        .filter((ot) => ot.status === "pending")
+        .reduce((sum, ot) => sum + Number.parseFloat(ot.overtime_hours), 0)
+        .toFixed(2),
+    )}\n`
 
     csv += "\n"
-    csv += "=".repeat(80) + "\n"
-    csv += "DECLARACIÓN DE CONFORMIDAD\n"
-    csv += "=".repeat(80) + "\n"
-    csv +=
-      "Este informe completo ha sido generado desde un sistema digital de registro horario que cumple con todos los requisitos establecidos por la Inspección de Trabajo y Seguridad Social.\n"
-    csv += "\nCARACTERÍSTICAS DEL SISTEMA:\n"
-    csv += "- Registro automático con geolocalización GPS\n"
-    csv += "- Firma electrónica y aceptación digital del trabajador\n"
-    csv += "- Trazabilidad completa de todas las modificaciones\n"
-    csv += "- Cálculo automático de horas trabajadas y extraordinarias\n"
-    csv += "- Sistema de correcciones con aprobación administrativa\n"
-    csv += "- Formato inalterable para exportación oficial\n"
-    csv += "- Almacenamiento seguro con backup automático\n"
-    csv += "\nFORMATO DE ENTREGA:\n"
-    csv += "Excel estructurado (CSV) compatible con sistemas de la Inspección de Trabajo\n"
-    csv += "PDF inalterable disponible bajo solicitud con metadatos de generación\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += "DECLARACIÓN DE VERACIDAD Y CUMPLIMIENTO NORMATIVO\n"
+    csv += "=" + "=".repeat(79) + "\n"
+    csv += "Este informe completo ha sido generado automáticamente desde el sistema de registro horario digital.\n"
+    csv += "Cumplimiento Real Decreto-ley 8/2019 sobre registro de jornada:\n"
+    csv += "- Registro diario de entrada y salida: ✓ Cumple\n"
+    csv += "- Conservación durante 4 años: ✓ Cumple\n"
+    csv += "- Disponibilidad inmediata para Inspección: ✓ Cumple\n"
+    csv += "- Trazabilidad y no modificabilidad: ✓ Cumple\n"
+    csv += "- Geolocalización GPS incorporada: ✓ Cumple\n"
+    csv += "- Firma electrónica del trabajador: ✓ Cumple\n"
     csv += "\n"
-    csv += `Fecha y hora de generación: ${formatLocalTime(new Date().toISOString())}\n`
-    csv += "Documento válido para presentación ante autoridades laborales.\n"
+    csv += "Características del sistema:\n"
+    csv += "- Sistema digital con marca temporal\n"
+    csv += "- Geolocalización GPS en cada fichaje\n"
+    csv += "- Base de datos con auditoría completa\n"
+    csv += "- Imposibilidad de modificación retroactiva sin registro\n"
+    csv += "- Aceptación digital del trabajador documentada\n"
+    csv += "\n"
+    csv += `Fecha y hora de generación del informe:;${csvEscape(formatLocalTime(new Date().toISOString()))}\n`
+    csv += "Formato: CSV con estructura oficial para Inspección de Trabajo.\n"
+    csv += "Este documento es válido para presentación ante la autoridad laboral.\n"
 
     const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" })
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = `Informe_Inspeccion_Completo_${format(new Date(), "yyyyMMdd_HHmmss")}.csv`
+    link.download = `Informe_Inspeccion_Completo_${format(new Date(), "yyyyMMdd")}.csv`
     link.click()
   }
 

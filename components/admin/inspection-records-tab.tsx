@@ -205,19 +205,21 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
   const handleExportInspectionReport = async () => {
     setIsExporting(true)
     try {
-      // Generar CSV con toda la información requerida por ley
       const headers = [
         "Fecha",
         "Empleado",
         "Email",
         "Centro de Trabajo",
-        "Hora Entrada",
-        "Hora Salida",
+        "Tipo Turno",
+        "Entrada Mañana",
+        "Salida Mañana",
+        "Entrada Tarde",
+        "Salida Tarde",
+        "Tiempo Pausa (min)",
         "Horas Trabajadas",
         "Dirección Entrada",
         "Dirección Salida",
         "GPS Consentimiento",
-        "Tipo de Turno",
         "Horas Extras",
         "Estado",
       ]
@@ -225,22 +227,36 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
       const rows = data.timeRecords.map((record) => {
         const clockIn = new Date(record.clock_in_time)
         const clockOut = record.clock_out_time ? new Date(record.clock_out_time) : null
+        const afternoonIn = record.afternoon_clock_in_time ? new Date(record.afternoon_clock_in_time) : null
+        const afternoonOut = record.afternoon_clock_out_time ? new Date(record.afternoon_clock_out_time) : null
         const hours = record.calculated_hours || record.total_hours || 0
+        const isSplitShift = afternoonIn || afternoonOut
 
         return [
           clockIn.toLocaleDateString("es-ES"),
           record.profiles?.full_name || "N/A",
           record.profiles?.email || "N/A",
           record.work_centers?.name || "N/A",
+          isSplitShift ? "Partido" : "Continuo",
           clockIn.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }),
-          clockOut ? clockOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "En curso",
+          clockOut
+            ? clockOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+            : isSplitShift
+              ? "Pendiente"
+              : "En curso",
+          afternoonIn ? afternoonIn.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "-",
+          afternoonOut
+            ? afternoonOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+            : isSplitShift
+              ? "Pendiente"
+              : "-",
+          record.break_minutes || 0,
           `${Math.floor(hours)}h ${Math.round((hours % 1) * 60)}m`,
           record.clock_in_address || "No disponible",
-          record.clock_out_address || "No disponible",
+          record.clock_out_address || (afternoonOut && record.afternoon_clock_out_address) || "No disponible",
           record.geolocation_consent_given ? "Sí" : "No",
-          record.shift_type || "N/A",
           data.overtimeRecords.find((o) => o.time_record_id === record.id)?.overtime_hours || 0,
-          record.clock_out_time ? "Completo" : "En curso",
+          clockOut && (!isSplitShift || afternoonOut) ? "Completo" : "En curso",
         ]
       })
 
@@ -288,23 +304,49 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
         [`Período: ${dateFrom} a ${dateTo}`],
         [""],
 
-        // Sección 2: Registros de jornada
+        // Sección 2: Registros de jornada con turnos partidos
         ["=== REGISTROS DE JORNADA ==="],
-        ["Fecha", "Empleado", "Centro", "Entrada", "Salida", "Horas", "GPS", "Tipo Turno"],
+        [
+          "Fecha",
+          "Empleado",
+          "Centro",
+          "Tipo",
+          "Entrada Mañana",
+          "Salida Mañana",
+          "Entrada Tarde",
+          "Salida Tarde",
+          "Pausa (min)",
+          "Horas",
+          "GPS",
+        ],
         ...data.timeRecords.map((r) => {
           const clockIn = new Date(r.clock_in_time)
           const clockOut = r.clock_out_time ? new Date(r.clock_out_time) : null
+          const afternoonIn = r.afternoon_clock_in_time ? new Date(r.afternoon_clock_in_time) : null
+          const afternoonOut = r.afternoon_clock_out_time ? new Date(r.afternoon_clock_out_time) : null
           const hours = r.calculated_hours || r.total_hours || 0
+          const isSplitShift = afternoonIn || afternoonOut
 
           return [
             clockIn.toLocaleDateString("es-ES"),
             r.profiles?.full_name || "N/A",
             r.work_centers?.name || "N/A",
+            isSplitShift ? "Partido" : "Continuo",
             clockIn.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }),
-            clockOut ? clockOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "En curso",
+            clockOut
+              ? clockOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+              : isSplitShift
+                ? "Pendiente"
+                : "En curso",
+            afternoonIn ? afternoonIn.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "-",
+            afternoonOut
+              ? afternoonOut.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+              : isSplitShift
+                ? "Pendiente"
+                : "-",
+            r.break_minutes || 0,
             `${Math.floor(hours)}h ${Math.round((hours % 1) * 60)}m`,
             r.geolocation_consent_given ? "Sí" : "No",
-            r.shift_type || "N/A",
           ]
         }),
         [""],
@@ -556,52 +598,89 @@ export function InspectionRecordsTab({ companyId, adminId }: InspectionRecordsTa
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5 text-blue-600" />
-            Registros de Jornada ({data.timeRecords.length})
+            Vista Previa de Registros ({data.timeRecords.length})
           </CardTitle>
-          <CardDescription>Últimos 50 registros del período seleccionado</CardDescription>
+          <CardDescription>Primeros registros del período seleccionado</CardDescription>
         </CardHeader>
         <CardContent>
-          {data.timeRecords.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              No hay registros de jornada en el período seleccionado
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {data.timeRecords.slice(0, 50).map((record) => (
-                <div key={record.id} className="flex items-center justify-between border rounded-lg p-3 text-sm">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium">{record.profiles?.full_name || "N/A"}</span>
-                      <Badge variant="outline" className="text-xs">
-                        {record.work_centers?.name || "N/A"}
-                      </Badge>
-                      {record.geolocation_consent_given ? (
-                        <Badge variant="secondary" className="text-xs bg-green-100 text-green-800">
+          <div className="space-y-3">
+            {data.timeRecords.slice(0, 10).map((record) => {
+              const clockIn = new Date(record.clock_in_time)
+              const clockOut = record.clock_out_time ? new Date(record.clock_out_time) : null
+              const afternoonIn = record.afternoon_clock_in_time ? new Date(record.afternoon_clock_in_time) : null
+              const afternoonOut = record.afternoon_clock_out_time ? new Date(record.afternoon_clock_out_time) : null
+              const hours = record.calculated_hours || record.total_hours || 0
+              const isSplitShift = afternoonIn || afternoonOut
+
+              return (
+                <div key={record.id} className="p-4 border rounded-lg hover:bg-muted/50 transition-colors">
+                  <div className="flex items-start justify-between">
+                    <div className="space-y-2 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">{record.profiles?.full_name || "Sin nombre"}</span>
+                        <Badge variant="outline" className="text-xs">
+                          {isSplitShift ? "Turno Partido" : "Turno Continuo"}
+                        </Badge>
+                      </div>
+                      <div className="text-sm text-muted-foreground space-y-1">
+                        <div className="flex items-center gap-2">
+                          <MapPin className="h-3 w-3" />
+                          {record.work_centers?.name || "Centro no especificado"}
+                        </div>
+                        <div className="flex items-center gap-4">
+                          <span className="font-medium">Mañana:</span>
+                          <span>
+                            {formatLocalTime(record.clock_in_time)} -{" "}
+                            {clockOut ? formatLocalTime(record.clock_out_time) : "En curso"}
+                          </span>
+                        </div>
+                        {isSplitShift && (
+                          <>
+                            <div className="flex items-center gap-4">
+                              <span className="font-medium">Tarde:</span>
+                              <span>
+                                {afternoonIn ? formatLocalTime(record.afternoon_clock_in_time) : "Pendiente"} -{" "}
+                                {afternoonOut ? formatLocalTime(record.afternoon_clock_out_time) : "Pendiente"}
+                              </span>
+                            </div>
+                            {record.break_minutes > 0 && (
+                              <div className="flex items-center gap-2 text-amber-600">
+                                <Clock className="h-3 w-3" />
+                                <span>Pausa: {record.break_minutes} minutos</span>
+                              </div>
+                            )}
+                          </>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <CheckCircle className="h-3 w-3 text-green-600" />
+                          Total trabajado: {Math.floor(hours)}h {Math.round((hours % 1) * 60)}m
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-medium">{formatLocalDate(record.clock_in_time)}</p>
+                      {record.geolocation_consent_given && (
+                        <Badge variant="secondary" className="mt-2 text-xs">
                           <MapPin className="h-3 w-3 mr-1" />
                           GPS
                         </Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-xs bg-amber-100 text-amber-800">
-                          Sin GPS
-                        </Badge>
                       )}
-                    </div>
-                    <div className="text-muted-foreground mt-1">
-                      {formatLocalDate(record.clock_in_time)} • {formatLocalTime(record.clock_in_time)} -{" "}
-                      {record.clock_out_time ? formatLocalTime(record.clock_out_time) : "En curso"}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono font-semibold">
-                      {record.calculated_hours
-                        ? `${Math.floor(record.calculated_hours)}h ${Math.round((record.calculated_hours % 1) * 60)}m`
-                        : "0h 0m"}
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+              )
+            })}
+            {data.timeRecords.length === 0 && (
+              <div className="text-center py-8 text-muted-foreground">
+                No hay registros de jornada en el período seleccionado
+              </div>
+            )}
+            {data.timeRecords.length > 10 && (
+              <p className="text-sm text-muted-foreground text-center pt-2">
+                Mostrando 10 de {data.timeRecords.length} registros. Exporta el informe para ver todos.
+              </p>
+            )}
+          </div>
         </CardContent>
       </Card>
 

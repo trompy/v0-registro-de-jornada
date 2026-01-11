@@ -148,6 +148,8 @@ export function EmployeeSchedulesTab() {
         company_id: profile.company_id,
         created_by: user.id,
         is_active: true,
+        valid_from: formData.valid_from || null,
+        valid_until: formData.valid_until || null,
       }
 
       if (editingSchedule) {

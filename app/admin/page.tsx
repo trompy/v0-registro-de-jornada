@@ -385,12 +385,7 @@ export default function AdminPage() {
               >
                 {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </Button>
-              <div>
-                <h1 className="text-lg font-semibold leading-4 text-white">Panel Admin</h1>
-                <p className="text-sm text-blue-50 truncate max-w-[200px]">
-                  {companyInfo?.company_name || "Tu empresa"}
-                </p>
-              </div>
+              <h1 className="text-lg font-semibold leading-4 text-white">Panel Admin</h1>
             </div>
 
             <div className="flex items-center gap-2">

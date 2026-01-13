@@ -35,6 +35,11 @@ interface TimeRecord {
   clock_out_address: string | null
   clock_out_latitude: number | null
   clock_out_longitude: number | null
+  afternoon_clock_in_time: string | null
+  afternoon_clock_in_address: string | null
+  afternoon_clock_out_time: string | null
+  afternoon_clock_out_address: string | null
+  break_minutes: number | null
   calculated_hours: number | null
   total_hours: number | null
   scheduled_shift_start: string | null
@@ -453,6 +458,30 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                         tolerance={tolerance}
                         showIcon={false}
                       />
+                      {record.afternoon_clock_in_time && (
+                        <div className="mt-2 rounded-md bg-blue-50 border border-blue-200 p-3">
+                          <div className="text-xs font-semibold text-blue-800 mb-2">Turno de Tarde</div>
+                          <div className="flex items-center gap-4 text-sm">
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-4 w-4 text-blue-600" />
+                              <span className="font-medium">Entrada:</span>
+                              <span>{formatLocalTime(record.afternoon_clock_in_time)}</span>
+                            </div>
+                            {record.afternoon_clock_out_time && (
+                              <div className="flex items-center gap-2">
+                                <Clock className="h-4 w-4 text-blue-600" />
+                                <span className="font-medium">Salida:</span>
+                                <span>{formatLocalTime(record.afternoon_clock_out_time)}</span>
+                              </div>
+                            )}
+                          </div>
+                          {record.break_minutes && record.break_minutes > 0 && (
+                            <div className="mt-2 text-xs text-blue-700">
+                              Pausa: {Math.floor(record.break_minutes / 60)}h {record.break_minutes % 60}m
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="grid gap-4 md:grid-cols-2">
                         <div className="space-y-2">
                           <div className="text-xs font-medium text-muted-foreground">Dirección Entrada</div>

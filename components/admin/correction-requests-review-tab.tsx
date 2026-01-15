@@ -407,7 +407,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_clock_in_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Entrada mañana:</span>
+                    <span className="text-muted-foreground">Entrada (1ª parte):</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_clock_in_time), "Europe/Madrid", "HH:mm")}
                     </span>
@@ -417,7 +417,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_clock_out_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Salida mañana:</span>
+                    <span className="text-muted-foreground">Salida (1ª parte):</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_clock_out_time), "Europe/Madrid", "HH:mm")}
                     </span>
@@ -427,7 +427,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_afternoon_in_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Entrada tarde:</span>
+                    <span className="text-muted-foreground">Entrada (2ª parte):</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_afternoon_in_time), "Europe/Madrid", "HH:mm")}
                     </span>
@@ -437,7 +437,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
                 {request.requested_afternoon_out_time && (
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Salida tarde:</span>
+                    <span className="text-muted-foreground">Salida (2ª parte):</span>
                     <span className="font-medium">
                       {formatInTimeZone(new Date(request.requested_afternoon_out_time), "Europe/Madrid", "HH:mm")}
                     </span>

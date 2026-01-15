@@ -459,8 +459,11 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                         showIcon={false}
                       />
                       {record.afternoon_clock_in_time && (
-                        <div className="mt-2 rounded-md bg-blue-50 border border-blue-200 p-3">
-                          <div className="text-xs font-semibold text-blue-800 mb-2">Turno de Tarde</div>
+                        <div className="mt-3 pt-3 border-t border-blue-200 bg-blue-50/50 rounded-md p-3">
+                          <div className="flex items-center gap-2 mb-2">
+                            <Clock className="h-4 w-4 text-blue-600" />
+                            <span className="text-sm font-semibold text-blue-900">Segunda parte del turno (Tarde)</span>
+                          </div>
                           <div className="flex items-center gap-4 text-sm">
                             <div className="flex items-center gap-2">
                               <Clock className="h-4 w-4 text-blue-600" />

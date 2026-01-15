@@ -27,6 +27,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
   const [workCenters, setWorkCenters] = useState<any[]>([])
   const [isSplitShift, setIsSplitShift] = useState(false)
   const [existingRecord, setExistingRecord] = useState<any>(null)
+  const [requiresLegalBreak, setRequiresLegalBreak] = useState(false)
 
   const [formData, setFormData] = useState({
     correction_type: "missing_entire_record" as
@@ -117,6 +118,36 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
       }
     }
   }, [isSplitShift, formData.requested_clock_out_time, formData.requested_afternoon_in_time, formData.requested_date])
+
+  useEffect(() => {
+    const calculateWorkedHours = (startTime: string, endTime: string, date: string) => {
+      if (!startTime || !endTime) return 0
+      const start = new Date(`${date}T${startTime}`)
+      const end = new Date(`${date}T${endTime}`)
+      return (end.getTime() - start.getTime()) / (1000 * 60 * 60) // horas
+    }
+
+    const morningHours = calculateWorkedHours(
+      formData.requested_clock_in_time,
+      formData.requested_clock_out_time,
+      formData.requested_date,
+    )
+
+    const afternoonHours = calculateWorkedHours(
+      formData.requested_afternoon_in_time,
+      formData.requested_afternoon_out_time,
+      formData.requested_date,
+    )
+
+    const needsBreak = morningHours > 6 || afternoonHours > 6
+    setRequiresLegalBreak(needsBreak)
+  }, [
+    formData.requested_clock_in_time,
+    formData.requested_clock_out_time,
+    formData.requested_afternoon_in_time,
+    formData.requested_afternoon_out_time,
+    formData.requested_date,
+  ])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -282,7 +313,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
 
         <div className="space-y-3 rounded-lg border p-4 bg-blue-50/50">
           <h4 className="font-medium text-sm text-blue-900">
-            {isSplitShift ? "Turno de Mañana" : "Horario de Trabajo"}
+            {isSplitShift ? "Primera parte del turno (Mañana)" : "Horario de Trabajo"}
           </h4>
           <p className="text-xs text-muted-foreground">Solo rellena las horas que necesites corregir</p>
           <div className="grid grid-cols-2 gap-4">
@@ -325,7 +356,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
 
         {isSplitShift && (
           <div className="space-y-3 rounded-lg border p-4 bg-orange-50/50">
-            <h4 className="font-medium text-sm text-orange-900">Turno de Tarde</h4>
+            <h4 className="font-medium text-sm text-orange-900">Segunda parte del turno (Tarde)</h4>
             <p className="text-xs text-muted-foreground">Solo rellena las horas que necesites corregir</p>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -383,22 +414,38 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
           </Select>
         </div>
 
-        <div>
-          <Label>Minutos de Pausa {isSplitShift && "(calculado automáticamente entre turnos)"}</Label>
-          <Input
-            type="number"
-            min="0"
-            max="480"
-            value={formData.requested_break_minutes}
-            onChange={(e) => setFormData({ ...formData, requested_break_minutes: e.target.value })}
-            disabled={isSplitShift}
-          />
-          {isSplitShift && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Se calcula automáticamente entre la salida de mañana y la entrada de tarde
-            </p>
-          )}
-        </div>
+        {(requiresLegalBreak || isSplitShift) && (
+          <div>
+            <Label className="flex items-center gap-2">
+              Descanso dentro del turno (minutos)
+              {requiresLegalBreak && (
+                <span className="text-xs font-normal text-orange-600">⚠️ Obligatorio: más de 6h continuas</span>
+              )}
+            </Label>
+            <Input
+              type="number"
+              min="0"
+              max="480"
+              value={formData.requested_break_minutes}
+              onChange={(e) => setFormData({ ...formData, requested_break_minutes: e.target.value })}
+              disabled={isSplitShift}
+            />
+            {isSplitShift ? (
+              <p className="text-xs text-muted-foreground mt-1">
+                ℹ️ Turno partido: Se calcula automáticamente el tiempo entre la salida de mañana y entrada de tarde
+              </p>
+            ) : requiresLegalBreak ? (
+              <p className="text-xs text-orange-600 mt-1">
+                ⚠️ Por ley (Art. 34.4 ET): Más de 6 horas continuas requieren mínimo 15 minutos de descanso. Este tiempo
+                NO cuenta como trabajado.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground mt-1">
+                ℹ️ Solo rellenar si tuviste descanso DENTRO de tu jornada (ej: 15 min para comer)
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <Label>Motivo de la Corrección *</Label>

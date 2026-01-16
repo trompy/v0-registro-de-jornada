@@ -14,6 +14,8 @@ interface TimeRecord {
   clock_in_address: string | null
   clock_out_time: string | null
   clock_out_address: string | null
+  afternoon_clock_in_time: string | null
+  afternoon_clock_out_time: string | null
   total_hours: number | null
   work_center_id?: string
   work_centers?: {
@@ -103,7 +105,10 @@ export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
         ) : (
           <div className="space-y-2">
             {records.map((record) => {
-              const isActive = !record.clock_out_time
+              const isActive =
+                !record.clock_out_time || (record.afternoon_clock_in_time && !record.afternoon_clock_out_time)
+              const isSplitShift = record.afternoon_clock_in_time !== null
+
               return (
                 <div key={record.id} className="rounded-md border bg-card p-2.5 transition-colors hover:bg-accent/50">
                   <div className="flex items-start justify-between gap-2">
@@ -111,6 +116,11 @@ export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
                       <div className="flex items-center gap-1.5 text-xs font-medium">
                         <Calendar className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                         <span className="truncate">{formatDate(record.clock_in_time)}</span>
+                        {isSplitShift && (
+                          <span className="ml-1 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                            Turno Partido
+                          </span>
+                        )}
                       </div>
                       {record.work_centers?.name && (
                         <div className="flex items-center gap-1.5 text-xs font-medium text-blue-600">
@@ -119,6 +129,9 @@ export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
                         </div>
                       )}
 
+                      <div className="text-[10px] text-muted-foreground font-medium">
+                        {isSplitShift ? "1ª Parte:" : ""}
+                      </div>
                       <TimeRecordWithTolerance
                         clockInTime={new Date(record.clock_in_time)}
                         clockOutTime={record.clock_out_time ? new Date(record.clock_out_time) : null}
@@ -127,6 +140,25 @@ export function RecentRecordsCard({ records }: RecentRecordsCardProps) {
                         tolerance={tolerance}
                         showIcon={false}
                       />
+
+                      {isSplitShift && (
+                        <>
+                          <div className="text-[10px] text-muted-foreground font-medium mt-1">2ª Parte:</div>
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="text-green-600 font-medium">
+                              {formatTime(record.afternoon_clock_in_time!)}
+                            </span>
+                            <span className="text-muted-foreground">→</span>
+                            {record.afternoon_clock_out_time ? (
+                              <span className="text-red-600 font-medium">
+                                {formatTime(record.afternoon_clock_out_time)}
+                              </span>
+                            ) : (
+                              <span className="text-blue-600 font-medium animate-pulse">En curso...</span>
+                            )}
+                          </div>
+                        </>
+                      )}
 
                       {record.clock_in_address && (
                         <div className="flex items-start gap-1 text-[10px] text-muted-foreground">

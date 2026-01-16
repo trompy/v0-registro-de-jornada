@@ -112,7 +112,12 @@ export default function EmployeePage() {
           .single(),
         supabase
           .from("time_records")
-          .select("*")
+          .select(`
+            *,
+            work_centers (
+              name
+            )
+          `)
           .eq("user_id", currentUser.id)
           .eq("company_id", selectedCompanyId)
           .order("clock_in_time", { ascending: false })

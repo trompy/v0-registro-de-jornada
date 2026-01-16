@@ -100,32 +100,61 @@ export default function EmployeePage() {
       setProfile(profileData)
       console.log("[v0] ✅ EMPLOYEE: Perfil establecido correctamente")
 
-      const [activeRecordRes, recentRecordsRes] = await Promise.all([
-        supabase
+      // Primero buscar registro sin clock_out (turno en curso - primera parte)
+      const { data: openRecord } = await supabase
+        .from("time_records")
+        .select("*")
+        .eq("user_id", currentUser.id)
+        .eq("company_id", selectedCompanyId)
+        .is("clock_out_time", null)
+        .order("clock_in_time", { ascending: false })
+        .limit(1)
+        .single()
+
+      let finalActiveRecord = openRecord
+
+      // Si no hay registro abierto, buscar registro de HOY con turno partido incompleto
+      // (tiene clock_out_time pero NO tiene afternoon_clock_out_time)
+      if (!openRecord) {
+        const today = new Date()
+        today.setHours(0, 0, 0, 0)
+        const todayISO = today.toISOString()
+
+        const { data: splitShiftRecord } = await supabase
           .from("time_records")
           .select("*")
           .eq("user_id", currentUser.id)
           .eq("company_id", selectedCompanyId)
-          .is("clock_out_time", null)
+          .gte("clock_in_time", todayISO)
+          .not("clock_out_time", "is", null)
+          .is("afternoon_clock_out_time", null)
           .order("clock_in_time", { ascending: false })
           .limit(1)
-          .single(),
-        supabase
-          .from("time_records")
-          .select("*")
-          .eq("user_id", currentUser.id)
-          .eq("company_id", selectedCompanyId)
-          .order("clock_in_time", { ascending: false })
-          .limit(5),
-      ])
+          .single()
 
-      console.log("[v0] Registros recientes:", recentRecordsRes.data)
-      if (recentRecordsRes.error) {
-        console.error("[v0] Error registros:", recentRecordsRes.error)
+        if (splitShiftRecord) {
+          console.log("[v0] ✅ Encontrado registro de turno partido pendiente de completar:", splitShiftRecord.id)
+          finalActiveRecord = splitShiftRecord
+        }
       }
 
-      setActiveRecord(activeRecordRes.data)
-      setRecentRecords(recentRecordsRes.data || [])
+      // Cargar registros recientes
+      const { data: recentRecordsData, error: recentError } = await supabase
+        .from("time_records")
+        .select("*")
+        .eq("user_id", currentUser.id)
+        .eq("company_id", selectedCompanyId)
+        .order("clock_in_time", { ascending: false })
+        .limit(5)
+
+      console.log("[v0] Registro activo:", finalActiveRecord?.id || "ninguno")
+      console.log("[v0] Registros recientes:", recentRecordsData)
+      if (recentError) {
+        console.error("[v0] Error registros:", recentError)
+      }
+
+      setActiveRecord(finalActiveRecord)
+      setRecentRecords(recentRecordsData || [])
     } catch (error) {
       console.error("[v0] Error loading data:", error)
     } finally {

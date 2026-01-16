@@ -112,17 +112,17 @@ export default function EmployeePage() {
           .single(),
         supabase
           .from("time_records")
-          .select(`
-            *,
-            work_centers (
-              name
-            )
-          `)
+          .select("*")
           .eq("user_id", currentUser.id)
           .eq("company_id", selectedCompanyId)
           .order("clock_in_time", { ascending: false })
           .limit(5),
       ])
+
+      console.log("[v0] Registros recientes:", recentRecordsRes.data)
+      if (recentRecordsRes.error) {
+        console.error("[v0] Error registros:", recentRecordsRes.error)
+      }
 
       setActiveRecord(activeRecordRes.data)
       setRecentRecords(recentRecordsRes.data || [])

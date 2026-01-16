@@ -31,13 +31,23 @@ export function HoursSummaryTab({ userId, companyId }: HoursSummaryTabProps) {
 
   const calculateHours = (records: any[]): number => {
     return records.reduce((total, record) => {
+      let hours = 0
+
+      // Calcular horas de la primera parte del turno
       if (record.clock_in_time && record.clock_out_time) {
         const clockIn = new Date(record.clock_in_time)
         const clockOut = new Date(record.clock_out_time)
-        const hours = (clockOut.getTime() - clockIn.getTime()) / (1000 * 60 * 60)
-        return total + hours
+        hours += (clockOut.getTime() - clockIn.getTime()) / (1000 * 60 * 60)
       }
-      return total
+
+      // Calcular horas de la segunda parte del turno (turno partido)
+      if (record.afternoon_clock_in_time && record.afternoon_clock_out_time) {
+        const afternoonIn = new Date(record.afternoon_clock_in_time)
+        const afternoonOut = new Date(record.afternoon_clock_out_time)
+        hours += (afternoonOut.getTime() - afternoonIn.getTime()) / (1000 * 60 * 60)
+      }
+
+      return total + hours
     }, 0)
   }
 

@@ -114,7 +114,7 @@ export default function EmployeePage() {
       let finalActiveRecord = openRecord
 
       // Si no hay registro abierto, buscar registro de HOY con turno partido incompleto
-      // (tiene clock_out_time pero NO tiene afternoon_clock_out_time)
+      // (tiene clock_out_time pero NO tiene afternoon_clock_out_time Y es de tipo split)
       if (!openRecord) {
         const today = new Date()
         today.setHours(0, 0, 0, 0)
@@ -125,6 +125,7 @@ export default function EmployeePage() {
           .select("*")
           .eq("user_id", currentUser.id)
           .eq("company_id", selectedCompanyId)
+          .eq("shift_type", "split") // Solo buscar registros de turno PARTIDO
           .gte("clock_in_time", todayISO)
           .not("clock_out_time", "is", null)
           .is("afternoon_clock_out_time", null)

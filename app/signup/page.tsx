@@ -53,17 +53,21 @@ export default function SignUpPage() {
 
       console.log("Auth user created:", authData.user.id)
 
-      // Step 2: Create company
+      // Step 2: Create company with owner_id
       const { data: companyData, error: companyError } = await supabase
         .from("companies")
         .insert({
           company_name: companyName.trim(),
+          owner_id: authData.user.id,
           created_at: new Date().toISOString(),
         })
         .select()
         .single()
 
-      if (companyError) throw companyError
+      if (companyError) {
+        console.error("Company creation error:", companyError)
+        throw new Error(`Error al crear la empresa: ${companyError.message}`)
+      }
       console.log("Company created:", companyData.id)
 
       // Step 3: Create profile

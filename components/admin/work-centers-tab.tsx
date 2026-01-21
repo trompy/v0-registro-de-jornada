@@ -241,51 +241,22 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
     }
   }
 
-  const handleEditMapLocationSelect = async (lat: number, lng: number, address?: string) => {
+  const handleEditMapLocationSelect = (lat: number, lng: number, address?: string) => {
     if (!editingCenter) return
 
-    if (address) {
-      setEditingCenter((prev) =>
-        prev
-          ? {
-              ...prev,
-              latitude: lat,
-              longitude: lng,
-              address,
-            }
-          : null,
-      )
-      return
-    }
-
-    try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
-      const data = await response.json()
-      const fetchedAddress = data.display_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`
-
-      setEditingCenter((prev) =>
-        prev
-          ? {
-              ...prev,
-              latitude: lat,
-              longitude: lng,
-              address: fetchedAddress,
-            }
-          : null,
-      )
-    } catch (err) {
-      console.error("Error al obtener dirección (edit):", err)
-      setEditingCenter((prev) =>
-        prev
-          ? {
-              ...prev,
-              latitude: lat,
-              longitude: lng,
-              address: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-            }
-          : null,
-      )
-    }
+    // Actualizar inmediatamente con la dirección proporcionada o las coordenadas
+    const newAddress = address || `${lat.toFixed(6)}, ${lng.toFixed(6)}`
+    
+    setEditingCenter((prev) =>
+      prev
+        ? {
+            ...prev,
+            latitude: lat,
+            longitude: lng,
+            address: newAddress,
+          }
+        : null,
+    )
   }
 
   const handleAddCenter = async (e: React.FormEvent) => {
@@ -937,7 +908,11 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
 
       {/* EDIT DIALOG */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent 
+          className="max-w-4xl max-h-[90vh] overflow-y-auto"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>Editar Centro de Trabajo</DialogTitle>
             <DialogDescription>Modifica los detalles del centro de trabajo.</DialogDescription>
@@ -960,7 +935,12 @@ export function WorkCentersTab({ workCenters, userId }: WorkCentersTabProps) {
                   <div>
                     <Label>Ubicación</Label>
                     <div className="rounded-md border p-2 mb-2 bg-muted/50 text-sm">{editingCenter.address}</div>
-                    <div className="h-[300px] w-full border rounded-md overflow-hidden relative">
+                    <div 
+                      className="h-[300px] w-full border rounded-md overflow-hidden relative"
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
                       <LocationMap
                         onLocationSelect={handleEditMapLocationSelect}
                         initialLat={editingCenter.latitude}

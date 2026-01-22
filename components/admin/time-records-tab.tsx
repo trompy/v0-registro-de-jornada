@@ -8,6 +8,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Clock,
   MapPin,
   Calendar,
@@ -18,6 +28,8 @@ import {
   FileText,
   Sheet,
   MapPinOff,
+  Trash2,
+  MoreVertical,
 } from "lucide-react"
 import { exportToExcel, exportToPDF, exportToExcelXML } from "@/lib/export-utils"
 import { createClient } from "@/lib/supabase/client"
@@ -80,6 +92,9 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
   const [isExporting, setIsExporting] = useState(false)
+  const [recordToDelete, setRecordToDelete] = useState<TimeRecord | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [localRecords, setLocalRecords] = useState<TimeRecord[]>(records)
   const [tolerance, setTolerance] = useState<ToleranceSettings>({
     early_arrival_threshold: 15,
     late_arrival_tolerance: 10,
@@ -87,6 +102,11 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
     late_departure_threshold: 30,
     enabled: false,
   })
+
+  // Sincronizar localRecords cuando cambian los records props
+  useEffect(() => {
+    setLocalRecords(records)
+  }, [records])
 
   useEffect(() => {
     const loadToleranceSettings = async () => {
@@ -136,7 +156,7 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
     return `${h}h ${m}m`
   }
 
-  const filteredRecords = records.filter((record) => {
+  const filteredRecords = localRecords.filter((record) => {
     if (selectedEmployee !== "all" && record.user_id !== selectedEmployee) {
       return false
     }
@@ -256,6 +276,46 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
       alert(`✗ Error al exportar hoja de jornada:\n${error instanceof Error ? error.message : "Error desconocido"}`)
     } finally {
       setIsExporting(false)
+    }
+  }
+
+  const handleDeleteRecord = async () => {
+    if (!recordToDelete) return
+
+    setIsDeleting(true)
+    try {
+      // Registrar en auditoría antes de eliminar
+      const { data: userData } = await supabase.auth.getUser()
+      if (userData?.user) {
+        await supabase.from("audit_log").insert({
+          action: "DELETE_DUPLICATE_RECORD",
+          user_id: userData.user.id,
+          details: {
+            deleted_record_id: recordToDelete.id,
+            employee_id: recordToDelete.user_id,
+            employee_name: recordToDelete.profiles.full_name,
+            clock_in_time: recordToDelete.clock_in_time,
+            clock_out_time: recordToDelete.clock_out_time,
+            reason: "Registro duplicado eliminado por administrador",
+          },
+        })
+      }
+
+      // Eliminar el registro
+      const { error } = await supabase.from("time_records").delete().eq("id", recordToDelete.id)
+
+      if (error) throw error
+
+      // Actualizar lista local
+      setLocalRecords((prev) => prev.filter((r) => r.id !== recordToDelete.id))
+
+      alert("Registro eliminado correctamente. Se ha registrado en el log de auditoría.")
+    } catch (error) {
+      console.error("Error al eliminar registro:", error)
+      alert(`Error al eliminar el registro: ${error instanceof Error ? error.message : "Error desconocido"}`)
+    } finally {
+      setIsDeleting(false)
+      setRecordToDelete(null)
     }
   }
 
@@ -517,7 +577,25 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
                       </div>
                     </div>
                     <div className="ml-4 flex flex-col items-end gap-1">
-                      <Clock className="h-5 w-5 text-muted-foreground" />
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-5 w-5 text-muted-foreground" />
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              className="text-red-600 focus:text-red-600 focus:bg-red-50"
+                              onClick={() => setRecordToDelete(record)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Eliminar registro duplicado
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                       <div className="font-mono text-lg font-bold">
                         {!record.clock_out_time ? (
                           <span className="text-blue-600">En curso</span>
@@ -536,6 +614,52 @@ export function TimeRecordsTab({ records, employees }: TimeRecordsTabProps) {
           )}
         </CardContent>
       </Card>
+
+      {/* Diálogo de confirmación para eliminar */}
+      <AlertDialog open={!!recordToDelete} onOpenChange={(open) => !open && setRecordToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-red-600">Eliminar Registro Duplicado</AlertDialogTitle>
+            <AlertDialogDescription className="space-y-3">
+              <p>
+                Esta acción eliminará permanentemente el registro de tiempo. Esta acción queda registrada en el log de
+                auditoría para cumplir con la normativa laboral.
+              </p>
+              {recordToDelete && (
+                <div className="bg-muted p-3 rounded-md text-sm space-y-1">
+                  <p>
+                    <strong>Empleado:</strong> {recordToDelete.profiles.full_name}
+                  </p>
+                  <p>
+                    <strong>Fecha:</strong> {formatLocalDate(recordToDelete.clock_in_time)}
+                  </p>
+                  <p>
+                    <strong>Entrada:</strong> {formatLocalTime(recordToDelete.clock_in_time)}
+                  </p>
+                  {recordToDelete.clock_out_time && (
+                    <p>
+                      <strong>Salida:</strong> {formatLocalTime(recordToDelete.clock_out_time)}
+                    </p>
+                  )}
+                </div>
+              )}
+              <p className="text-amber-600 font-medium">
+                Solo debe eliminar registros que estén duplicados por error del sistema.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteRecord}
+              disabled={isDeleting}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              {isDeleting ? "Eliminando..." : "Eliminar registro"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

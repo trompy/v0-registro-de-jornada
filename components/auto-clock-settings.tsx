@@ -7,8 +7,11 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { MapPin, CheckCircle2, XCircle, Clock, MapPinned } from "lucide-react"
 import { toast } from "sonner"
+import { Capacitor } from "@capacitor/core"
 
 import { createClient } from "../lib/supabase/client"
+import { startBackgroundTracking, stopBackgroundTracking, checkLocationNow, getLastCheckInfo } from "@/lib/background-tracking"
+import LocationService from "@/lib/native-location-service"
 
 interface AutoClockSettingsProps {
   userId: string
@@ -30,6 +33,8 @@ interface WorkCenter {
 }
 
 export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
+  const CHECK_INTERVAL_LABEL = "10 minutos"
+  const storageKey = `auto_clock_enabled_${userId}`
   const [isEnabled, setIsEnabled] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [lastCheckTime, setLastCheckTime] = useState<Date | null>(null)
@@ -37,10 +42,44 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const trackingActive = !!(window as any).__backgroundTrackingInterval
-      setIsEnabled(trackingActive)
+      const stored = window.localStorage.getItem(storageKey)
+      setIsEnabled(stored === "true")
+      void syncNativeService(stored === "true")
     }
-  }, [])
+  }, [storageKey])
+
+  const syncNativeService = async (enabled: boolean) => {
+    try {
+      if (!Capacitor.isNativePlatform()) return
+
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+
+      if (!supabaseUrl || !supabaseKey) {
+        console.error("[v0] Falta configuración de Supabase para servicio nativo")
+        return
+      }
+
+      const supabase = createClient()
+      const { data: profile, error: profileError } = await supabase.from("profiles").select("company_id").eq("id", userId).single()
+
+      if (profileError || !profile?.company_id) {
+        console.error("[v0] No se pudo obtener company_id para servicio nativo:", profileError)
+        return
+      }
+
+      await LocationService.configureService({
+        userId,
+        companyId: profile.company_id,
+        supabaseUrl,
+        supabaseKey,
+      })
+
+      await LocationService.setAutoClockEnabled({ enabled })
+    } catch (error) {
+      console.error("[v0] Error al sincronizar servicio nativo:", error)
+    }
+  }
 
   const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
     const R = 6371e3
@@ -116,7 +155,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
     }
   }
 
-  const autoClockIn = async (workCenter: WorkCenter, latitude: number, longitude: number) => {
+  const autoClockIn = async (workCenter: WorkCenter, latitude: number, longitude: number, companyId: string) => {
     try {
       const supabase = createClient()
 
@@ -129,6 +168,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
         .select("*")
         .eq("user_id", userId)
         .eq("work_center_id", workCenter.id)
+        .eq("company_id", companyId)
         .gte("clock_in_time", todayISO)
         .order("clock_in_time", { ascending: false })
         .limit(1)
@@ -167,6 +207,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
       const { error } = await supabase.from("time_records").insert({
         user_id: userId,
         work_center_id: workCenter.id,
+        company_id: companyId,
         clock_in_time: new Date().toISOString(),
         clock_in_latitude: latitude,
         clock_in_longitude: longitude,
@@ -196,7 +237,8 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
     try {
       const supabase = createClient()
 
-      const clockOutTime = new Date().toISOString()
+      const clockOutDate = new Date()
+      const clockOutTime = clockOutDate.toISOString()
 
       // Calcular horas trabajadas
       const { data: calculatedData, error: calcError } = await supabase.rpc("calculate_worked_hours", {
@@ -210,6 +252,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
       }
 
       const calculatedHours = calculatedData || null
+      const actualHoursWorked = (clockOutDate.getTime() - new Date(activeRecord.clock_in_time).getTime()) / (1000 * 60 * 60)
 
       const { error } = await supabase
         .from("time_records")
@@ -227,7 +270,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
       }
 
       toast.success("✅ Fichaje de Salida Automático", {
-        description: `Has fichado salida automáticamente. Tiempo trabajado: ${calculatedHours ? calculatedHours.toFixed(2) : "N/A"} horas`,
+        description: `Has fichado salida automáticamente. Tiempo trabajado: ${actualHoursWorked.toFixed(2)} horas`,
         duration: 5000,
       })
 
@@ -248,10 +291,24 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
 
       const supabase = createClient()
 
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("company_id")
+        .eq("id", userId)
+        .single()
+
+      if (profileError || !profile?.company_id) {
+        setLastCheckResult("No tienes empresa asociada")
+        return { success: false, reason: "no_company" }
+      }
+
+      const companyId = profile.company_id
+
       const { data: activeRecord } = await supabase
         .from("time_records")
         .select("*, work_centers(*)")
         .eq("user_id", userId)
+        .eq("company_id", companyId)
         .is("clock_out_time", null)
         .single()
 
@@ -286,7 +343,11 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
         }
       }
 
-      const { data: workCenters, error } = await supabase.from("work_centers").select("*").eq("is_active", true)
+      const { data: workCenters, error } = await supabase
+        .from("work_centers")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("is_active", true)
 
       if (error || !workCenters || workCenters.length === 0) {
         setLastCheckResult("No hay centros de trabajo")
@@ -323,7 +384,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
       }
 
       setLastCheckResult(`Fichando entrada en ${nearestCenter.name}`)
-      const result = await autoClockIn(nearestCenter, userLat, userLon)
+      const result = await autoClockIn(nearestCenter, userLat, userLon, companyId)
 
       if (result.success) {
         setLastCheckResult(`✅ Fichado entrada en ${nearestCenter.name}`)
@@ -339,31 +400,22 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
     }
   }
 
-  const startBackgroundTracking = async () => {
+  const startTracking = async () => {
     try {
       setIsLoading(true)
-
-      // Detener tracking anterior si existe
-      stopBackgroundTracking()
-
-      const trackingInterval = setInterval(async () => {
-        await checkLocationAndAutoClockIn()
-        if (typeof window !== "undefined" && (window as any).__updateSessionActivity) {
-          await (window as any).__updateSessionActivity()
-        }
-      }, 30 * 1000)
-
-      if (typeof window !== "undefined") {
-        ;(window as any).__backgroundTrackingInterval = trackingInterval
-        ;(window as any).__backgroundTrackingUserId = userId
+      const started = await startBackgroundTracking(userId)
+      if (!started) {
+        toast.error("No se pudo activar el fichaje automático")
+        return false
       }
 
-      // Ejecutar verificación inicial
-      await checkLocationAndAutoClockIn()
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(storageKey, "true")
+      }
 
       setIsEnabled(true)
       toast.success("Fichaje automático activado", {
-        description: "El sistema verificará tu ubicación cada 30 segundos",
+        description: `El sistema verificará tu ubicación cada ${CHECK_INTERVAL_LABEL}`,
       })
 
       return true
@@ -376,13 +428,10 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
     }
   }
 
-  const stopBackgroundTracking = () => {
+  const stopTracking = () => {
+    stopBackgroundTracking()
     if (typeof window !== "undefined") {
-      if ((window as any).__backgroundTrackingInterval) {
-        clearInterval((window as any).__backgroundTrackingInterval)
-        delete (window as any).__backgroundTrackingInterval
-      }
-      delete (window as any).__backgroundTrackingUserId
+      window.localStorage.removeItem(storageKey)
     }
 
     setIsEnabled(false)
@@ -393,15 +442,20 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
 
   const handleToggle = async (checked: boolean) => {
     if (checked) {
-      await startBackgroundTracking()
+      await startTracking()
+      await syncNativeService(true)
     } else {
-      stopBackgroundTracking()
+      stopTracking()
+      await syncNativeService(false)
     }
   }
 
   const handleCheckNow = async () => {
     setIsLoading(true)
-    await checkLocationAndAutoClockIn()
+    await checkLocationNow()
+    const info = getLastCheckInfo()
+    setLastCheckTime(info.lastCheckTime)
+    setLastCheckResult(info.lastCheckResult)
     setIsLoading(false)
   }
 
@@ -420,7 +474,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
             <Label htmlFor="auto-clock" className="text-base">
               Activar fichaje automático
             </Label>
-            <div className="text-sm text-muted-foreground">Verifica tu ubicación cada 30 segundos</div>
+            <div className="text-sm text-muted-foreground">Verifica tu ubicación cada {CHECK_INTERVAL_LABEL}</div>
           </div>
           <Switch id="auto-clock" checked={isEnabled} onCheckedChange={handleToggle} disabled={isLoading} />
         </div>
@@ -469,7 +523,7 @@ export function AutoClockSettings({ userId }: AutoClockSettingsProps) {
             <strong>📍 Cómo funciona:</strong>
           </div>
           <div className="pl-4 space-y-1">
-            <div>• El sistema verifica tu ubicación cada 30 segundos</div>
+            <div>• El sistema verifica tu ubicación cada {CHECK_INTERVAL_LABEL}</div>
             <div>• Ficha entrada cuando estés cerca de un centro de trabajo</div>
             <div>• Solo ficha en días y horarios laborables</div>
             <div>• Requiere permisos de ubicación activos</div>

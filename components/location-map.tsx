@@ -24,30 +24,25 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
   const [marker, setMarker] = useState<any>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [isLoading, setIsLoading] = useState(true)
-  const [mapLoaded, setMapLoaded] = useState(false)
+  const mapInstanceRef = useRef<any>(null)
 
   useEffect(() => {
     // Cargar Leaflet CSS y JS dinámicamente
-    const loadLeaflet = () => {
+    const loadLeaflet = async () => {
       // Verificar si ya está cargado
       if (window.L) {
-        setMapLoaded(true)
-        // Esperar un momento para que el DOM esté listo
-        setTimeout(() => initializeMap(), 100)
+        initializeMap()
         return
       }
 
-      // Verificar si ya hay un script cargando
-      if (document.querySelector('script[src*="leaflet"]')) {
-        // Esperar a que termine de cargar
-        const checkInterval = setInterval(() => {
-          if (window.L) {
-            clearInterval(checkInterval)
-            setMapLoaded(true)
-            setTimeout(() => initializeMap(), 100)
-          }
-        }, 100)
+      try {
+        await import("leaflet/dist/leaflet.css")
+        const leafletModule = await import("leaflet")
+        window.L = (leafletModule as any).default || leafletModule
+        initializeMap()
         return
+      } catch (error) {
+        console.error("[v0] Error al cargar Leaflet local, usando CDN", error)
       }
 
       // Cargar CSS
@@ -64,9 +59,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       script.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       script.crossOrigin = ""
       script.onload = () => {
-        setMapLoaded(true)
-        // Esperar un momento para que el DOM esté listo
-        setTimeout(() => initializeMap(), 100)
+        initializeMap()
       }
       script.onerror = () => {
         console.error("Failed to load Leaflet")
@@ -86,27 +79,23 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
       }
 
       // Si el mapa ya está inicializado, no hacer nada
-      if (map) {
-        return
-      }
+      if (mapInstanceRef.current) return
 
       try {
         console.log("Initializing map...")
-        const center = initialLat && initialLng 
-          ? [initialLat, initialLng] 
-          : [40.4168, -3.7038] // Madrid por defecto
+        const center = initialLat && initialLng ? [initialLat, initialLng] : [40.4168, -3.7038] // Madrid por defecto
 
         const newMap = window.L.map(mapRef.current).setView(center, 13)
 
         // Agregar capa de tiles de OpenStreetMap
         window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-          maxZoom: 19
+          maxZoom: 19,
         }).addTo(newMap)
 
         // Crear marcador
         const newMarker = window.L.marker(center, {
-          draggable: true
+          draggable: true,
         }).addTo(newMap)
 
         // Evento cuando se mueve el marcador
@@ -122,6 +111,7 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
           getAddressFromCoordinates(e.latlng.lat, e.latlng.lng)
         })
 
+        mapInstanceRef.current = newMap
         setMap(newMap)
         setMarker(newMarker)
         setIsLoading(false)
@@ -136,11 +126,12 @@ export function LocationMap({ onLocationSelect, initialLat, initialLng }: Locati
     loadLeaflet()
 
     return () => {
-      if (map) {
-        map.remove()
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
       }
     }
-  }, [mapLoaded, initialLat, initialLng])
+  }, [initialLat, initialLng])
 
   const getAddressFromCoordinates = async (lat: number, lng: number) => {
     try {

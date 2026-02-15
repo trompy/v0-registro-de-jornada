@@ -1,4 +1,4 @@
-package com.miempresa.fichaje;
+package com.baadudox.registrojornada;
 
 import com.getcapacitor.BridgeActivity;
 

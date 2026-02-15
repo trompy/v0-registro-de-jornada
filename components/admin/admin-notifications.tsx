@@ -1,17 +1,29 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { createClient } from "../../lib/supabase/client"
 import { Bell, BellOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
+import { useCompany } from "@/lib/company-context"
+import {
+  appendAdminNotificationHistory,
+  loadAdminNotificationSettings,
+  saveAdminNotificationSettings,
+  type AdminNotificationChannel,
+  type AdminNotificationType,
+} from "@/lib/admin-notification-storage"
 
 // Funciones de notificación inline para evitar problemas de imports
-async function showAdminNotification(title: string, body: string) {
+async function showAdminNotification(
+  title: string,
+  body: string,
+  channels: Record<AdminNotificationChannel, boolean>,
+) {
   console.log("[v0] Mostrando notificación admin:", title, body)
 
   // Toast en pantalla
-  if (document.visibilityState === "visible") {
+  if (channels.toast && document.visibilityState === "visible") {
     toast.info(title, {
       description: body,
       duration: 6000,
@@ -20,7 +32,8 @@ async function showAdminNotification(title: string, body: string) {
   }
 
   // Sonido
-  try {
+  if (channels.sound) {
+    try {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
     const oscillator = audioContext.createOscillator()
     const gainNode = audioContext.createGain()
@@ -37,21 +50,25 @@ async function showAdminNotification(title: string, body: string) {
 
     oscillator.start(audioContext.currentTime)
     oscillator.stop(audioContext.currentTime + 0.3)
-  } catch (error) {
-    console.log("[v0] No se pudo reproducir sonido:", error)
+    } catch (error) {
+      console.log("[v0] No se pudo reproducir sonido:", error)
+    }
   }
 
   // Vibración
-  try {
-    if ("vibrate" in navigator) {
-      navigator.vibrate([100, 50, 100])
+  if (channels.vibrate) {
+    try {
+      if ("vibrate" in navigator) {
+        navigator.vibrate([100, 50, 100])
+      }
+    } catch (error) {
+      console.log("[v0] No se pudo vibrar:", error)
     }
-  } catch (error) {
-    console.log("[v0] No se pudo vibrar:", error)
   }
 
   // Notificación nativa
   try {
+    if (!channels.native) return
     const { LocalNotifications } = await import("@capacitor/local-notifications")
 
     const permission = await LocalNotifications.checkPermissions()
@@ -93,14 +110,37 @@ interface AdminNotificationsProps {
 }
 
 export function AdminNotifications({ userId }: AdminNotificationsProps) {
+  const { selectedCompanyId } = useCompany()
   const [isEnabled, setIsEnabled] = useState(true)
   const [lastNotificationTime, setLastNotificationTime] = useState<number>(0)
+  const [lastCorrectionNotificationTime, setLastCorrectionNotificationTime] = useState<number>(0)
   const supabase = createClient()
+  const settings = useMemo(() => {
+    if (!selectedCompanyId) return null
+    return loadAdminNotificationSettings(selectedCompanyId, userId)
+  }, [selectedCompanyId, userId])
 
   useEffect(() => {
-    if (!isEnabled) return
+    if (!settings) return
+    setIsEnabled(settings.enabled)
+  }, [settings])
 
-    console.log("[v0] Iniciando suscripción a notificaciones de admin")
+  useEffect(() => {
+    if (!selectedCompanyId) return
+    const refreshSettings = () => {
+      const next = loadAdminNotificationSettings(selectedCompanyId, userId)
+      setIsEnabled(next.enabled)
+    }
+    window.addEventListener("admin-notification-settings-updated", refreshSettings)
+    return () => {
+      window.removeEventListener("admin-notification-settings-updated", refreshSettings)
+    }
+  }, [selectedCompanyId, userId])
+
+  useEffect(() => {
+    if (!isEnabled || !selectedCompanyId || !settings) return
+
+    console.log("[v0] Iniciando suscripción a notificaciones de admin para empresa:", selectedCompanyId)
 
     const updateSessionActivity = async () => {
       if (typeof window !== "undefined" && (window as any).__updateSessionActivity) {
@@ -108,22 +148,21 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
       }
     }
 
-    // Suscribirse a cambios en time_records
-    const channel = supabase
-      .channel("admin-notifications")
+    const timeRecordsChannel = supabase
+      .channel("admin-notifications-time-records")
       .on(
         "postgres_changes",
         {
           event: "*",
           schema: "public",
           table: "time_records",
+          filter: `company_id=eq.${selectedCompanyId}`,
         },
         async (payload) => {
           console.log("[v0] Cambio detectado en time_records:", payload)
 
           await updateSessionActivity()
 
-          // Evitar notificaciones duplicadas (debounce de 2 segundos)
           const now = Date.now()
           if (now - lastNotificationTime < 2000) {
             console.log("[v0] Notificación ignorada (debounce)")
@@ -132,11 +171,9 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
           setLastNotificationTime(now)
 
           try {
-            // Obtener información del empleado
             const recordData = payload.new as any
             if (!recordData || !recordData.user_id) return
 
-            // No notificar si el admin es quien fichó
             if (recordData.user_id === userId) {
               console.log("[v0] No notificar, el admin fichó")
               return
@@ -157,42 +194,130 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
             const employeeName = employeeData?.full_name || "Un empleado"
             const centerName = centerData?.name || "un centro"
 
-            if (payload.eventType === "INSERT") {
-              // Fichaje de entrada
+            if (payload.eventType === "INSERT" && settings.types.clock_in) {
               const time = new Date(recordData.clock_in_time).toLocaleTimeString("es-ES", {
                 hour: "2-digit",
                 minute: "2-digit",
               })
+              const title = "✅ Fichaje de Entrada"
+              const body = `${employeeName} ha fichado entrada en ${centerName} a las ${time}`
               await showAdminNotification(
-                `✅ Fichaje de Entrada`,
-                `${employeeName} ha fichado entrada en ${centerName} a las ${time}`,
+                title,
+                body,
+                settings.channels,
               )
+              appendAdminNotificationHistory(selectedCompanyId, userId, {
+                id: `${Date.now()}_${recordData.id || "clock_in"}`,
+                type: "clock_in",
+                title,
+                body,
+                createdAt: new Date().toISOString(),
+              })
             } else if (payload.eventType === "UPDATE" && recordData.clock_out_time) {
-              // Fichaje de salida
+              if (!settings.types.clock_out) return
               const time = new Date(recordData.clock_out_time).toLocaleTimeString("es-ES", {
                 hour: "2-digit",
                 minute: "2-digit",
               })
               const hours = recordData.calculated_hours ? `${recordData.calculated_hours.toFixed(2)}h trabajadas` : ""
-              await showAdminNotification(
-                `🏁 Fichaje de Salida`,
-                `${employeeName} ha fichado salida en ${centerName} a las ${time}. ${hours}`,
-              )
+              const title = "🏁 Fichaje de Salida"
+              const body = `${employeeName} ha fichado salida en ${centerName} a las ${time}. ${hours}`
+              await showAdminNotification(title, body, settings.channels)
+              appendAdminNotificationHistory(selectedCompanyId, userId, {
+                id: `${Date.now()}_${recordData.id || "clock_out"}`,
+                type: "clock_out",
+                title,
+                body,
+                createdAt: new Date().toISOString(),
+              })
             }
           } catch (error) {
             console.error("[v0] Error procesando notificación:", error)
           }
         },
       )
-      .subscribe()
+      .subscribe((status) => {
+        console.log("[v0] Estado de suscripción de fichajes:", status)
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.log("[v0] ⚠️ Error temporal en suscripción de fichajes, Supabase reintentará automáticamente")
+        }
+      })
 
-    // Solicitar permisos de notificación
+    const correctionsChannel = supabase
+      .channel("admin-notifications-corrections")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "time_record_correction_requests",
+          filter: `company_id=eq.${selectedCompanyId}`,
+        },
+        async (payload) => {
+          console.log("[v0] Nueva solicitud de corrección detectada:", payload)
+
+          await updateSessionActivity()
+
+          const now = Date.now()
+          if (now - lastCorrectionNotificationTime < 2000) {
+            console.log("[v0] Notificación de corrección ignorada (debounce)")
+            return
+          }
+          setLastCorrectionNotificationTime(now)
+
+          try {
+            const correctionData = payload.new as any
+            if (!correctionData || !correctionData.user_id) return
+
+            if (correctionData.user_id === userId) {
+              console.log("[v0] No notificar, el admin creó su propia corrección")
+              return
+            }
+
+            if (correctionData.status !== "pending") {
+              return
+            }
+
+            const { data: employeeData } = await supabase
+              .from("profiles")
+              .select("full_name")
+              .eq("id", correctionData.user_id)
+              .single()
+
+            const employeeName = employeeData?.full_name || "Un empleado"
+
+            const correctionDate = correctionData.requested_clock_in_time
+              ? new Date(correctionData.requested_clock_in_time).toLocaleDateString("es-ES")
+              : "desconocida"
+
+            if (!settings.types.correction) return
+            const title = "📝 Nueva Corrección Pendiente"
+            const body = `${employeeName} ha solicitado una corrección de fichaje para el ${correctionDate}`
+            await showAdminNotification(title, body, settings.channels)
+            appendAdminNotificationHistory(selectedCompanyId, userId, {
+              id: `${Date.now()}_${correctionData.id || "correction"}`,
+              type: "correction",
+              title,
+              body,
+              createdAt: new Date().toISOString(),
+            })
+          } catch (error) {
+            console.error("[v0] Error procesando notificación de corrección:", error)
+          }
+        },
+      )
+      .subscribe((status) => {
+        console.log("[v0] Estado de suscripción de correcciones:", status)
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.log("[v0] ⚠️ Error temporal en suscripción de correcciones, Supabase reintentará automáticamente")
+        }
+      })
+
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission().then((permission) => {
         console.log("[v0] Permiso de notificación:", permission)
       })
     }
-    // Solicitar permisos de notificaciones nativas
     ;(async () => {
       try {
         const { LocalNotifications } = await import("@capacitor/local-notifications")
@@ -207,15 +332,26 @@ export function AdminNotifications({ userId }: AdminNotificationsProps) {
 
     return () => {
       console.log("[v0] Desuscribiendo de notificaciones de admin")
-      supabase.removeChannel(channel)
+      supabase.removeChannel(timeRecordsChannel)
+      supabase.removeChannel(correctionsChannel)
     }
-  }, [isEnabled, userId, lastNotificationTime])
+  }, [isEnabled, userId, lastNotificationTime, lastCorrectionNotificationTime, selectedCompanyId, settings])
+
+  const toggleEnabled = () => {
+    if (!selectedCompanyId || !settings) {
+      setIsEnabled((prev) => !prev)
+      return
+    }
+    const next = { ...settings, enabled: !isEnabled }
+    saveAdminNotificationSettings(selectedCompanyId, userId, next)
+    setIsEnabled(!isEnabled)
+  }
 
   return (
     <Button
       variant="ghost"
       size="sm"
-      onClick={() => setIsEnabled(!isEnabled)}
+      onClick={toggleEnabled}
       title={isEnabled ? "Desactivar notificaciones" : "Activar notificaciones"}
     >
       {isEnabled ? <Bell className="h-4 w-4 text-green-600" /> : <BellOff className="h-4 w-4 text-muted-foreground" />}

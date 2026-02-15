@@ -8,6 +8,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -36,10 +38,12 @@ import java.util.TimeZone;
 public class LocationService extends Service implements LocationListener {
     private static final String TAG = "LocationService";
     private static final String CHANNEL_ID = "LocationServiceChannel";
+    private static final String ALERT_CHANNEL_ID = "LocationAlertsChannel";
     private static final int NOTIFICATION_ID = 1;
     
     private static final long MIN_TIME_BETWEEN_UPDATES = 30000; // 30 segundos
     private static final float MIN_DISTANCE_CHANGE = 10; // 10 metros
+    private static final long REMINDER_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutos
     
     private LocationManager locationManager;
     private PowerManager.WakeLock wakeLock;
@@ -52,6 +56,8 @@ public class LocationService extends Service implements LocationListener {
     private boolean isProcessingClockAction = false;
     private String lastClockAction = "";
     private long lastClockActionTime = 0;
+    private String lastReminderAction = "";
+    private long lastReminderTime = 0;
 
     @Override
     public void onCreate() {
@@ -163,6 +169,8 @@ public class LocationService extends Service implements LocationListener {
             return;
         }
         
+        boolean autoClockEnabled = prefs.getBoolean("autoClockEnabled", false);
+
         // Ejecutar en un hilo separado para no bloquear el hilo principal
         new Thread(() -> {
             try {
@@ -181,13 +189,18 @@ public class LocationService extends Service implements LocationListener {
                 // 3. Verificar si hay un registro activo (sin clock_out)
                 JSONObject activeRecord = fetchActiveTimeRecord(supabaseUrl, supabaseKey, userId);
                 
-                // 4. Decidir acción: fichar entrada, fichar salida, o nada
-                if (activeRecord != null) {
-                    // Ya está fichado, verificar si debe fichar salida
-                    handleClockOut(activeRecord, nearestCenter, latitude, longitude, supabaseUrl, supabaseKey);
-                } else if (nearestCenter != null) {
-                    // No está fichado, verificar si debe fichar entrada
-                    handleClockIn(nearestCenter, latitude, longitude, userId, companyId, supabaseUrl, supabaseKey);
+                if (autoClockEnabled) {
+                    // 4. Decidir acción: fichar entrada, fichar salida, o nada
+                    if (activeRecord != null) {
+                        // Ya está fichado, verificar si debe fichar salida
+                        handleClockOut(activeRecord, nearestCenter, latitude, longitude, supabaseUrl, supabaseKey);
+                    } else if (nearestCenter != null) {
+                        // No está fichado, verificar si debe fichar entrada
+                        handleClockIn(nearestCenter, latitude, longitude, userId, companyId, supabaseUrl, supabaseKey);
+                    }
+                } else {
+                    // Auto-fichaje desactivado: enviar recordatorios si corresponde
+                    handleClockReminders(activeRecord, nearestCenter, userId, companyId, supabaseUrl, supabaseKey);
                 }
                 
             } catch (Exception e) {
@@ -345,6 +358,80 @@ public class LocationService extends Service implements LocationListener {
         }
     }
 
+    private boolean isWithinAfternoonSchedule(JSONObject workCenter) {
+        try {
+            if (!workCenter.has("afternoon_start") || workCenter.isNull("afternoon_start")) {
+                return false;
+            }
+            SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
+            String currentTime = timeFormat.format(new Date());
+            String afternoonStart = workCenter.getString("afternoon_start");
+            String afternoonEnd = workCenter.getString("afternoon_end");
+            return currentTime.compareTo(afternoonStart) >= 0 && currentTime.compareTo(afternoonEnd) <= 0;
+        } catch (Exception e) {
+            Log.e(TAG, "Error al verificar horario de tarde", e);
+            return false;
+        }
+    }
+
+    private boolean shouldSendReminder(String key) {
+        long now = System.currentTimeMillis();
+        if (key.equals(lastReminderAction) && (now - lastReminderTime) < REMINDER_COOLDOWN_MS) {
+            return false;
+        }
+        lastReminderAction = key;
+        lastReminderTime = now;
+        return true;
+    }
+
+    private void handleClockReminders(JSONObject activeRecord, JSONObject nearestCenter, String userId, String companyId, String supabaseUrl, String supabaseKey) {
+        try {
+            if (nearestCenter == null) {
+                return;
+            }
+
+            String centerName = nearestCenter.getString("name");
+            String centerId = nearestCenter.getString("id");
+
+            if (!isWorkingDay(nearestCenter) || !isWithinSchedule(nearestCenter)) {
+                return;
+            }
+
+            if (activeRecord != null) {
+                String workCenterId = activeRecord.getString("work_center_id");
+                if (!centerId.equals(workCenterId)) {
+                    return;
+                }
+                if (shouldClockOutByTime(activeRecord, nearestCenter)) {
+                    String reminderKey = "clock_out_" + activeRecord.getString("id");
+                    if (shouldSendReminder(reminderKey)) {
+                        showClockNotification("⏰ Hora de salida", "Es la hora de salida en " + centerName + ". No olvides fichar.", true);
+                    }
+                }
+                return;
+            }
+
+            JSONObject latestRecord = fetchLatestTimeRecordToday(supabaseUrl, supabaseKey, userId, companyId);
+            if (latestRecord == null) {
+                String reminderKey = "clock_in_" + centerId;
+                if (shouldSendReminder(reminderKey)) {
+                    showClockNotification("⏰ Recordatorio de fichaje", "Estás en " + centerName + " y aún no has fichado entrada.", true);
+                }
+                return;
+            }
+
+            boolean hasAfternoonClockIn = !latestRecord.isNull("afternoon_clock_in_time");
+            if (!hasAfternoonClockIn && isWithinAfternoonSchedule(nearestCenter)) {
+                String reminderKey = "clock_in_afternoon_" + centerId;
+                if (shouldSendReminder(reminderKey)) {
+                    showClockNotification("⏰ Recordatorio de fichaje", "Estás en " + centerName + " y aún no has fichado la entrada de tarde.", true);
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error al manejar recordatorios de fichaje", e);
+        }
+    }
+
     private boolean shouldClockOutByTime(JSONObject activeRecord, JSONObject workCenter) {
         try {
             SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
@@ -420,6 +507,46 @@ public class LocationService extends Service implements LocationListener {
             }
         } catch (Exception e) {
             Log.e(TAG, "Error al obtener registro activo", e);
+        }
+        return null;
+    }
+
+    private JSONObject fetchLatestTimeRecordToday(String supabaseUrl, String supabaseKey, String userId, String companyId) {
+        try {
+            SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+            String today = dateFormat.format(new Date());
+            String start = today + "T00:00:00";
+            String end = today + "T23:59:59";
+
+            URL url = new URL(
+                supabaseUrl + "/rest/v1/time_records?user_id=eq." + userId +
+                "&company_id=eq." + companyId +
+                "&clock_in_time=gte." + start +
+                "&clock_in_time=lte." + end +
+                "&order=clock_in_time.desc&limit=1&select=*"
+            );
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("apikey", supabaseKey);
+            conn.setRequestProperty("Authorization", "Bearer " + supabaseKey);
+
+            int responseCode = conn.getResponseCode();
+            if (responseCode == 200) {
+                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder response = new StringBuilder();
+                String line;
+                while ((line = in.readLine()) != null) {
+                    response.append(line);
+                }
+                in.close();
+
+                JSONArray records = new JSONArray(response.toString());
+                if (records.length() > 0) {
+                    return records.getJSONObject(0);
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error al obtener último registro del día", e);
         }
         return null;
     }
@@ -536,13 +663,15 @@ public class LocationService extends Service implements LocationListener {
                 this, 0, intent, PendingIntent.FLAG_IMMUTABLE
             );
             
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH);
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setDefaults(NotificationCompat.DEFAULT_SOUND | NotificationCompat.DEFAULT_VIBRATE);
             
             if (notificationManager != null) {
                 notificationManager.notify((int) System.currentTimeMillis(), builder.build());
@@ -660,10 +789,26 @@ public class LocationService extends Service implements LocationListener {
                     NotificationManager.IMPORTANCE_LOW
             );
             serviceChannel.setDescription("Mantiene el rastreo de ubicación activo en segundo plano");
-            
+            NotificationChannel alertChannel = new NotificationChannel(
+                    ALERT_CHANNEL_ID,
+                    "Alertas de Fichaje",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            alertChannel.setDescription("Notificaciones de fichaje y recordatorios");
+            alertChannel.enableVibration(true);
+            alertChannel.setVibrationPattern(new long[]{0, 200, 100, 200});
+            alertChannel.setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+            );
+
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(serviceChannel);
+                manager.createNotificationChannel(alertChannel);
             }
         }
     }

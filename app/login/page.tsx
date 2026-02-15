@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Clock } from "lucide-react"
 
-const APP_VERSION = "2.8.0"
+const APP_VERSION = "3.0.0"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")

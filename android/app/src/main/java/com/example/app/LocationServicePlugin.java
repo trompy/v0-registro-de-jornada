@@ -84,6 +84,18 @@ public class LocationServicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setAutoClockEnabled(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled", false);
+        
+        SharedPreferences prefs = getContext().getSharedPreferences("AutoClockSettings", Context.MODE_PRIVATE);
+        SharedPreferences.Editor editor = prefs.edit();
+        editor.putBoolean("autoClockEnabled", enabled);
+        editor.apply();
+        
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getLocation(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences("LocationData", Context.MODE_PRIVATE);
         

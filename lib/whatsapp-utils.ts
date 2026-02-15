@@ -56,7 +56,13 @@ export async function sendWhatsAppReminder(phoneNumber: string, employeeName: st
 export async function shouldSendReminder(
   userId: string,
   companyId: string,
-): Promise<{ should: boolean; workCenterName?: string; phoneNumber?: string; employeeName?: string }> {
+): Promise<{
+  should: boolean
+  shift?: "morning" | "afternoon"
+  workCenterName?: string
+  phoneNumber?: string
+  employeeName?: string
+}> {
   console.log("[v0] ===== INICIO VERIFICACIÓN =====")
   console.log("[v0] userId:", userId)
   console.log("[v0] companyId:", companyId)
@@ -110,44 +116,42 @@ export async function shouldSendReminder(
     return { should: false }
   }
 
-  // Verificar si ya fichó hoy
+  // Verificar si ya fichó hoy (y recoger datos del turno)
   const todayStart = new Date()
   todayStart.setHours(0, 0, 0, 0)
 
   const { data: todayRecord } = await supabase
     .from("time_records")
-    .select("id")
+    .select("id, clock_in_time, clock_out_time, afternoon_clock_in_time, afternoon_clock_out_time, work_center_id")
     .eq("user_id", userId)
     .eq("company_id", companyId)
     .gte("clock_in_time", todayStart.toISOString())
     .single()
 
-  if (todayRecord) {
-    console.log("[v0] ❌ Usuario ya fichó hoy, no enviar recordatorio")
-    return { should: false }
-  }
+  const workCenterId = todayRecord?.work_center_id
+    ? todayRecord.work_center_id
+    : (
+        await supabase
+          .from("time_records")
+          .select("work_center_id")
+          .eq("user_id", userId)
+          .eq("company_id", companyId)
+          .order("clock_in_time", { ascending: false })
+          .limit(1)
+          .single()
+      )?.data?.work_center_id
 
-  // Obtener centro de trabajo habitual (último usado o configurado)
-  const { data: lastRecord } = await supabase
-    .from("time_records")
-    .select("work_center_id")
-    .eq("user_id", userId)
-    .eq("company_id", companyId)
-    .order("clock_in_time", { ascending: false })
-    .limit(1)
-    .single()
+  console.log("[v0] Centro de trabajo actual/último:", workCenterId)
 
-  console.log("[v0] Último registro:", lastRecord)
-
-  if (!lastRecord?.work_center_id) {
+  if (!workCenterId) {
     console.log("[v0] ❌ No hay centro de trabajo previo")
     return { should: false }
   }
 
   const { data: workCenter } = await supabase
     .from("work_centers")
-    .select("name, morning_start, afternoon_start, working_days")
-    .eq("id", lastRecord.work_center_id)
+    .select("name, morning_start, afternoon_start, working_days, shift_type")
+    .eq("id", workCenterId)
     .single()
 
   console.log("[v0] Centro de trabajo:", workCenter)
@@ -192,12 +196,38 @@ export async function shouldSendReminder(
   console.log("[v0] Tiempo de recordatorio (minutos):", reminderTime)
 
   let shouldSend = false
+  let shift: "morning" | "afternoon" | undefined
+
+  const isSplitShift = workCenter.shift_type === "split"
+  const alreadyClockedMorning = Boolean(todayRecord?.clock_in_time)
+  const alreadyClockedAfternoon = Boolean(todayRecord?.afternoon_clock_in_time)
+
   if (morningStart && currentTime >= morningStart && currentTime <= morningStart + reminderTime) {
     console.log("[v0] ✅ Dentro del rango de recordatorio de mañana")
-    shouldSend = true
+    if (!todayRecord) {
+      shouldSend = true
+      shift = "morning"
+    } else if (!isSplitShift) {
+      console.log("[v0] ❌ Usuario ya fichó en turno único")
+    } else if (!alreadyClockedMorning) {
+      shouldSend = true
+      shift = "morning"
+    } else {
+      console.log("[v0] ❌ Usuario ya fichó la mañana")
+    }
   } else if (afternoonStart && currentTime >= afternoonStart && currentTime <= afternoonStart + reminderTime) {
     console.log("[v0] ✅ Dentro del rango de recordatorio de tarde")
-    shouldSend = true
+    if (!todayRecord) {
+      shouldSend = true
+      shift = "afternoon"
+    } else if (!isSplitShift) {
+      console.log("[v0] ❌ Usuario ya fichó en turno único")
+    } else if (!alreadyClockedAfternoon) {
+      shouldSend = true
+      shift = "afternoon"
+    } else {
+      console.log("[v0] ❌ Usuario ya fichó la tarde")
+    }
   } else {
     console.log("[v0] ❌ Fuera del rango de recordatorio")
   }
@@ -206,6 +236,7 @@ export async function shouldSendReminder(
 
   return {
     should: shouldSend,
+    shift,
     workCenterName: workCenter.name,
     phoneNumber: profile.phone_number,
     employeeName: profile.full_name,

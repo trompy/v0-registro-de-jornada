@@ -9,6 +9,7 @@ export interface LocationServicePlugin {
     supabaseUrl: string
     supabaseKey: string
   }): Promise<void>
+  setAutoClockEnabled(options: { enabled: boolean }): Promise<void>
   setWorkCenter(options: { latitude: number; longitude: number; radius: number }): Promise<void>
   getLocation(): Promise<{
     latitude: number

@@ -1,4 +1,6 @@
 import { Geolocation, App } from "@capacitor/geolocation"
+import { Capacitor } from "@capacitor/core"
+import LocationService from "@/lib/native-location-service"
 import { createClient } from "./supabase/client"
 import { showClockNotification } from "./notification-utils"
 import {
@@ -38,34 +40,52 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
 }
 
 // Verificar si está dentro del horario permitido
-function isWithinSchedule(center: WorkCenter): boolean {
-  const now = new Date()
-  const currentHour = now.getHours().toString().padStart(2, "0")
-  const currentMinute = now.getMinutes().toString().padStart(2, "0")
-  const currentTimeStr = `${currentHour}:${currentMinute}` // HH:MM
+function timeToMinutes(timeStr: string): number {
+  const [hours, minutes] = timeStr.split(":").map(Number)
+  return hours * 60 + minutes
+}
 
-  console.log("[v0] Verificando horario - Hora actual:", currentTimeStr)
+function isWithinSchedule(center: WorkCenter, earlyArrivalMinutes = 0): boolean {
+  const now = new Date()
+  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const tolerance = Math.max(0, earlyArrivalMinutes || 0)
+
+  console.log("[v0] Verificando horario - Hora actual:", now.toTimeString().slice(0, 5))
   console.log("[v0] Tipo de turno:", center.shift_type)
   console.log("[v0] Horario mañana:", center.morning_start, "-", center.morning_end)
 
+  const morningStart = timeToMinutes(center.morning_start) - tolerance
+  const morningEnd = timeToMinutes(center.morning_end)
+
   if (center.shift_type === "single") {
-    const isWithin = currentTimeStr >= center.morning_start && currentTimeStr <= center.morning_end
+    const isWithin = currentMinutes >= morningStart && currentMinutes <= morningEnd
     console.log("[v0] Turno continuo - Dentro de horario:", isWithin)
     return isWithin
   } else {
     console.log("[v0] Horario tarde:", center.afternoon_start, "-", center.afternoon_end)
-    const inMorning = currentTimeStr >= center.morning_start && currentTimeStr <= center.morning_end
+    const inMorning = currentMinutes >= morningStart && currentMinutes <= morningEnd
+    const afternoonStart = center.afternoon_start ? timeToMinutes(center.afternoon_start) - tolerance : null
+    const afternoonEnd = center.afternoon_end ? timeToMinutes(center.afternoon_end) : null
     const inAfternoon =
-      center.afternoon_start &&
-      center.afternoon_end &&
-      currentTimeStr >= center.afternoon_start &&
-      currentTimeStr <= center.afternoon_end
+      afternoonStart !== null && afternoonEnd !== null && currentMinutes >= afternoonStart && currentMinutes <= afternoonEnd
 
     console.log("[v0] En turno mañana:", inMorning)
     console.log("[v0] En turno tarde:", inAfternoon)
 
     return inMorning || inAfternoon
   }
+}
+
+function isWithinAfternoonWindow(center: WorkCenter, earlyArrivalMinutes = 0): boolean {
+  if (center.shift_type !== "split" || !center.afternoon_start || !center.afternoon_end) {
+    return false
+  }
+  const now = new Date()
+  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const tolerance = Math.max(0, earlyArrivalMinutes || 0)
+  const afternoonStart = timeToMinutes(center.afternoon_start) - tolerance
+  const afternoonEnd = timeToMinutes(center.afternoon_end)
+  return currentMinutes >= afternoonStart && currentMinutes <= afternoonEnd
 }
 
 // Verificar si es día laborable
@@ -92,7 +112,13 @@ async function getAddressFromCoords(latitude: number, longitude: number): Promis
 // Fichar automáticamente
 let isProcessingClockIn = false
 
-async function autoClockIn(userId: string, workCenter: WorkCenter, latitude: number, longitude: number) {
+async function autoClockIn(
+  userId: string,
+  workCenter: WorkCenter,
+  latitude: number,
+  longitude: number,
+  earlyArrivalMinutes: number,
+) {
   if (isProcessingClockIn) {
     console.log("[v0] Auto-fichaje: Ya hay un fichaje en proceso, cancelando")
     return { success: false, reason: "processing_in_progress" }
@@ -103,16 +129,16 @@ async function autoClockIn(userId: string, workCenter: WorkCenter, latitude: num
   try {
     console.log("[v0] Auto-fichaje: Iniciando fichaje automático en", workCenter.name)
 
-    if (!isWithinSchedule(workCenter)) {
+    if (!isWithinSchedule(workCenter, earlyArrivalMinutes)) {
       const now = new Date()
       const currentTimeStr = now.toTimeString().slice(0, 5)
       console.log("[v0] Auto-fichaje: RECHAZADO - Fuera del horario laboral permitido. Hora actual:", currentTimeStr)
       await showClockNotification(
         "⏰ Fuera de Horario",
         `No puedes fichar ahora. El horario de ${workCenter.name} es ${
-          workCenter.shift_type === "single"
-            ? `${workCenter.morning_start}-${workCenter.morning_end}`
-            : `${workCenter.morning_start}-${workCenter.morning_end} y ${workCenter.afternoon_start}-${workCenter.afternoon_end}`
+        workCenter.shift_type === "single"
+          ? `${workCenter.morning_start}-${workCenter.morning_end}`
+          : `${workCenter.morning_start}-${workCenter.morning_end} y ${workCenter.afternoon_start}-${workCenter.afternoon_end}`
         }`,
       )
       return { success: false, reason: "outside_schedule" }
@@ -163,7 +189,38 @@ async function autoClockIn(userId: string, workCenter: WorkCenter, latitude: num
         return { success: false, reason: "already_clocked_in_today" }
       }
 
-      console.log("[v0] Auto-fichaje: Registro del día ya tiene salida, creando nuevo registro")
+      if (workCenter.shift_type === "split" && !existingRecord.afternoon_clock_in_time) {
+        if (!isWithinAfternoonWindow(workCenter, earlyArrivalMinutes)) {
+          console.log("[v0] Auto-fichaje: Aún no es horario de tarde, no se registra entrada de tarde")
+          return { success: false, reason: "not_afternoon_window" }
+        }
+
+        const adjustedClockInTime = new Date()
+
+        const address = await getAddressFromCoords(latitude, longitude)
+        const { error } = await supabase
+          .from("time_records")
+          .update({
+            afternoon_clock_in_time: adjustedClockInTime.toISOString(),
+            afternoon_clock_in_address: address,
+          })
+          .eq("id", existingRecord.id)
+
+        if (error) {
+          console.error("[v0] Auto-fichaje: Error al registrar entrada de tarde:", error)
+          return { success: false, reason: "database_error", error }
+        }
+
+        await showClockNotification(
+          "✅ Fichaje de Entrada Automático (Tarde)",
+          `Has fichado entrada en ${workCenter.name}`,
+        )
+
+        return { success: true, workCenter: workCenter.name }
+      }
+
+      console.log("[v0] Auto-fichaje: Registro del día ya existe, no se crea uno nuevo")
+      return { success: false, reason: "already_clocked_in_today" }
     }
 
     const clockInTime = new Date()
@@ -191,20 +248,7 @@ async function autoClockIn(userId: string, workCenter: WorkCenter, latitude: num
     }
 
     const adjustedClockInTime = new Date()
-    const [startHour, startMinute] = scheduledShiftStart.split(":").map(Number)
-
-    const scheduledStartTime = new Date(adjustedClockInTime)
-    scheduledStartTime.setHours(startHour, startMinute, 0, 0)
-
-    const timeDiffMinutes = (adjustedClockInTime.getTime() - scheduledStartTime.getTime()) / (1000 * 60)
-
-    console.log("[v0] Auto-fichaje entrada - Diferencia con hora programada:", timeDiffMinutes, "minutos")
-
-    // Si ficha dentro del margen de tolerancia (-15 a +30 min), ajustar a la hora programada
-    if (timeDiffMinutes >= -15 && timeDiffMinutes <= 30) {
-      adjustedClockInTime.setHours(startHour, startMinute, 0, 0)
-      console.log("[v0] Auto-fichaje entrada - Ajustando a hora programada:", scheduledShiftStart)
-    }
+    console.log("[v0] Auto-fichaje entrada - Usando hora real:", adjustedClockInTime.toISOString())
 
     const address = await getAddressFromCoords(latitude, longitude)
 
@@ -375,7 +419,7 @@ async function autoClockOut(userId: string, activeRecord: any, latitude: number,
 
     await showClockNotification(
       "✅ Fichaje de Salida Automático",
-      `Has fichado salida en ${workCenterData.name}. Tiempo trabajado: ${calculatedHours ? calculatedHours.toFixed(2) : "N/A"} horas`,
+      `Has fichado salida en ${workCenterData.name}. Tiempo trabajado: ${hoursWorked.toFixed(2)} horas`,
     )
 
     return { success: true }
@@ -448,6 +492,29 @@ async function requestLocationPermissions(): Promise<void> {
   }
 }
 
+async function getEarlyArrivalMinutes(companyId: string): Promise<number> {
+  try {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from("schedule_tolerance_settings")
+      .select("early_arrival_threshold, enabled")
+      .eq("company_id", companyId)
+      .is("work_center_id", null)
+      .single()
+
+    if (error && error.code !== "PGRST116") {
+      console.error("[v0] Error al obtener tolerancia:", error)
+    }
+
+    if (data && data.enabled) {
+      return data.early_arrival_threshold || 0
+    }
+  } catch (error) {
+    console.error("[v0] Error leyendo tolerancia:", error)
+  }
+  return 0
+}
+
 export async function checkLocationAndAutoClockIn(userId: string): Promise<{
   success: boolean
   reason?: string
@@ -467,15 +534,36 @@ export async function checkLocationAndAutoClockIn(userId: string): Promise<{
 
     const supabase = createClient()
 
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("company_id")
+      .eq("id", userId)
+      .single()
+
+    if (profileError || !profile?.company_id) {
+      console.log("[v0] Auto-fichaje: Usuario sin empresa asociada")
+      lastCheckResult = "Usuario sin empresa"
+      return { success: false, reason: "no_company" }
+    }
+
+    const companyId = profile.company_id
+
     const { data: activeRecord } = await supabase
       .from("time_records")
       .select("*, work_centers(*)")
       .eq("user_id", userId)
+      .eq("company_id", companyId)
       .is("clock_out_time", null)
       .single()
 
+    const earlyArrivalMinutes = await getEarlyArrivalMinutes(companyId)
+
     // Obtener centros de trabajo
-    const { data: workCenters, error } = await supabase.from("work_centers").select("*").eq("is_active", true)
+    const { data: workCenters, error } = await supabase
+      .from("work_centers")
+      .select("*")
+      .eq("company_id", companyId)
+      .eq("is_active", true)
 
     if (error || !workCenters || workCenters.length === 0) {
       console.log("[v0] Auto-fichaje: No hay centros de trabajo disponibles")
@@ -538,7 +626,7 @@ export async function checkLocationAndAutoClockIn(userId: string): Promise<{
     }
 
     // Verificar horario
-    if (!isWithinSchedule(nearestCenter)) {
+    if (!isWithinSchedule(nearestCenter, earlyArrivalMinutes)) {
       const now = new Date()
       const currentTimeStr = now.toTimeString().slice(0, 5)
       console.log("[v0] Auto-fichaje: Fuera de horario. Hora actual:", currentTimeStr)
@@ -549,7 +637,7 @@ export async function checkLocationAndAutoClockIn(userId: string): Promise<{
     // Fichar entrada automáticamente
     console.log("[v0] Auto-fichaje: ✅ Todas las condiciones cumplidas, fichando entrada")
     lastCheckResult = `Fichando entrada en ${nearestCenter.name}`
-    const result = await autoClockIn(userId, nearestCenter, userLat, userLon)
+    const result = await autoClockIn(userId, nearestCenter, userLat, userLon, earlyArrivalMinutes)
 
     if (result.success) {
       lastCheckResult = `✅ Fichado entrada en ${nearestCenter.name}`
@@ -600,6 +688,32 @@ function shouldClockOutByTime(center: WorkCenter, clockInTime: string): boolean 
 export async function startBackgroundTracking(userId: string): Promise<boolean> {
   try {
     console.log("[v0] Iniciando rastreo en segundo plano para usuario", userId)
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+        const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+
+        if (supabaseUrl && supabaseKey) {
+          const supabase = createClient()
+          const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", userId).single()
+
+          if (profile?.company_id) {
+            await LocationService.configureService({
+              userId,
+              companyId: profile.company_id,
+              supabaseUrl,
+              supabaseKey,
+            })
+            await LocationService.setAutoClockEnabled({ enabled: true })
+            await LocationService.startService()
+            console.log("[v0] ✅ Servicio nativo de ubicación iniciado")
+          }
+        }
+      } catch (nativeError) {
+        console.log("[v0] ⚠️ No se pudo iniciar el servicio nativo:", nativeError)
+      }
+    }
 
     console.log("[v0] Intentando iniciar rastreo nativo en segundo plano...")
     const nativeStarted = await startNativeBackgroundTracking(userId)
@@ -681,6 +795,11 @@ export function stopBackgroundTracking(): void {
   if (isNativeTrackingEnabled()) {
     console.log("[v0] Deteniendo rastreo nativo...")
     stopNativeBackgroundTracking()
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    LocationService.setAutoClockEnabled({ enabled: false }).catch(() => {})
+    LocationService.stopService().catch(() => {})
   }
 
   if (typeof window !== "undefined") {

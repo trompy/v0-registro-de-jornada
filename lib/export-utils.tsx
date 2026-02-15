@@ -1,6 +1,9 @@
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import * as XLSX from "xlsx"
+import { Capacitor } from "@capacitor/core"
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem"
+import { Share } from "@capacitor/share"
 
 interface TimeRecord {
   id: string
@@ -9,6 +12,9 @@ interface TimeRecord {
   clock_in_address: string | null
   clock_out_time: string | null
   clock_out_address: string | null
+  afternoon_clock_in_time?: string | null
+  afternoon_clock_out_time?: string | null
+  break_minutes?: number | null
   calculated_hours: number | null
   total_hours: number | null
   profiles: {
@@ -187,7 +193,7 @@ export const exportToExcel = async (records: TimeRecord[]) => {
     const dailyRecords = groupRecordsByDay(records)
 
     let csvContent = "data:text/csv;charset=utf-8,"
-    csvContent += "Fecha,Empleado,Centro,Entrada,Salida,Horas Trabajadas,Horas Calculadas\n"
+    csvContent += "Fecha,Empleado,Centro,Entrada Mañana,Salida Mañana,Entrada Tarde,Salida Tarde,Horas Trabajadas,Horas Calculadas\n"
 
     dailyRecords.forEach((day) => {
       csvContent += `\n"${formatDate(day.date)}","","","","","",""\n`
@@ -197,10 +203,12 @@ export const exportToExcel = async (records: TimeRecord[]) => {
         const center = record.work_centers?.name || "N/A"
         const clockIn = formatTime(record.clock_in_time)
         const clockOut = record.clock_out_time ? formatTime(record.clock_out_time) : "En curso"
+        const afternoonIn = record.afternoon_clock_in_time ? formatTime(record.afternoon_clock_in_time) : ""
+        const afternoonOut = record.afternoon_clock_out_time ? formatTime(record.afternoon_clock_out_time) : ""
         const totalHours = formatHours(record.total_hours)
         const calculatedHours = formatHours(record.calculated_hours)
 
-        csvContent += `"","${employee}","${center}","${clockIn}","${clockOut}","${totalHours}","${calculatedHours}"\n`
+        csvContent += `"","${employee}","${center}","${clockIn}","${clockOut}","${afternoonIn}","${afternoonOut}","${totalHours}","${calculatedHours}"\n`
       })
 
       csvContent += `"","","","","TOTAL DÍA:","${formatHours(day.totalHours)}",""\n`
@@ -208,8 +216,13 @@ export const exportToExcel = async (records: TimeRecord[]) => {
 
     const filename = `registros_${new Date().toISOString().split("T")[0]}.csv`
     const csvData = csvContent.replace("data:text/csv;charset=utf-8,", "")
-    const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" })
 
+    if (isNativeRuntime()) {
+      await writeAndShareTextFile(filename, "\uFEFF" + csvData)
+      return true
+    }
+
+    const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" })
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.setAttribute("href", url)
@@ -233,6 +246,7 @@ export const exportToExcel = async (records: TimeRecord[]) => {
 export const exportToFormattedExcel = async (
   records: TimeRecord[],
   employeeName: string,
+  employeeDni: string,
   companyName: string,
   companyCIF: string,
   month: string,
@@ -265,60 +279,122 @@ export const exportToFormattedExcel = async (
     // Fila 3: NOMBRE del trabajador
     data.push(["", "", "", "NOMBRE:", employeeName, "", ""])
 
-    // Fila 4: CIF y MES
+    // Fila 4: DNI/NIE del trabajador
+    data.push(["", "", "", "DNI/NIE:", employeeDni, "", ""])
+
+    // Fila 5: CIF y MES
     data.push(["CIF:", companyCIF, "", "MES:", "", "", ""])
 
-    // Fila 5: Mes/Año
+    // Fila 6: Mes/Año
     data.push(["", "", "", "", `${month}/${year}`, "", ""])
 
-    // Fila 6: Encabezados parte 1
-    data.push(["", "", "HORA INICIO", "HORA FIN", "", "TOTAL", ""])
+    // Fila 7: Encabezados parte 1
+    data.push(["", "", "HORA INICIO", "HORA FIN", "HORA INICIO", "HORA FIN", "", "TOTAL", ""])
 
-    // Fila 7: Encabezados parte 2
-    data.push(["DÍA", "CENTRO", "JORNADA", "JORNADA", "DESCANSO", "HORAS", "FIRMA"])
+    // Fila 8: Encabezados parte 2
+    data.push([
+      "DÍA",
+      "CENTRO",
+      "MAÑANA",
+      "MAÑANA",
+      "TARDE",
+      "TARDE",
+      "DESCANSO",
+      "HORAS",
+      "FIRMA",
+    ])
 
-    // Filas 8-38: Días 1-31
+    // Filas 9-39: Días 1-31
     for (let day = 1; day <= 31; day++) {
       const dayRecords = recordsByDay.get(day) || []
 
       if (dayRecords.length > 0) {
         const record = dayRecords[0]
         const center = record.work_centers?.name || ""
-        const startTime = formatTime(record.clock_in_time)
-        const endTime = record.clock_out_time ? formatTime(record.clock_out_time) : ""
-        const breakTime = ""
+        const morningIn = formatTime(record.clock_in_time)
+        const morningOut = record.clock_out_time ? formatTime(record.clock_out_time) : ""
+        const afternoonIn = record.afternoon_clock_in_time ? formatTime(record.afternoon_clock_in_time) : ""
+        const afternoonOut = record.afternoon_clock_out_time ? formatTime(record.afternoon_clock_out_time) : ""
+        const breakTime = record.break_minutes ? `${record.break_minutes}` : ""
         const totalHours = record.calculated_hours || record.total_hours || 0
         const hoursFormatted = totalHours > 0 ? totalHours.toFixed(2) : ""
 
-        data.push([day, center, startTime, endTime, breakTime, hoursFormatted, ""])
+        data.push([
+          day,
+          center,
+          morningIn,
+          morningOut,
+          afternoonIn,
+          afternoonOut,
+          breakTime,
+          hoursFormatted,
+          "",
+        ])
       } else {
-        data.push([day, "", "", "", "", "", ""])
+        data.push([day, "", "", "", "", "", "", "", ""])
       }
     }
 
     const ws = XLSX.utils.aoa_to_sheet(data)
-    ws["!cols"] = [{ wch: 5 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 15 }]
+    const borderStyle = {
+      top: { style: "thin", color: { rgb: "000000" } },
+      bottom: { style: "thin", color: { rgb: "000000" } },
+      left: { style: "thin", color: { rgb: "000000" } },
+      right: { style: "thin", color: { rgb: "000000" } },
+    }
+    const range = XLSX.utils.decode_range(ws["!ref"] || "A1:A1")
+    for (let row = range.s.r; row <= range.e.r; row += 1) {
+      for (let col = range.s.c; col <= range.e.c; col += 1) {
+        const cellAddress = XLSX.utils.encode_cell({ r: row, c: col })
+        const cell = ws[cellAddress]
+        if (cell) {
+          cell.s = {
+            ...(cell.s || {}),
+            border: borderStyle,
+          }
+        }
+      }
+    }
+    ws["!cols"] = [
+      { wch: 5 },
+      { wch: 20 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 15 },
+    ]
 
     XLSX.utils.book_append_sheet(wb, ws, "Registro de Jornada")
 
     const filename = `hoja_jornada_${employeeName.replace(/\s+/g, "_")}_${month}_${year}.xlsx`
 
-    try {
-      XLSX.writeFile(wb, filename)
-    } catch (writeError) {
+    if (isNativeRuntime()) {
       const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" })
-      const blob = new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a")
-      link.href = url
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
+      await writeAndShareBinaryFile(
+        filename,
+        wbout as ArrayBuffer,
+      )
+    } else {
+      try {
+        XLSX.writeFile(wb, filename)
+      } catch (writeError) {
+        const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" })
+        const blob = new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = url
+        link.download = filename
+        document.body.appendChild(link)
+        link.click()
 
-      setTimeout(() => {
-        document.body.removeChild(link)
-        URL.revokeObjectURL(url)
-      }, 1000)
+        setTimeout(() => {
+          document.body.removeChild(link)
+          URL.revokeObjectURL(url)
+        }, 1000)
+      }
     }
 
     return true
@@ -328,90 +404,118 @@ export const exportToFormattedExcel = async (
   }
 }
 
-export const exportToPDF = async (records: TimeRecord[]) => {
+export const exportToPDF = async (
+  records: TimeRecord[],
+  meta: { companyName: string; companyCif: string; employeeName: string; employeeDni: string },
+) => {
   try {
-    const dailyRecords = groupRecordsByDay(records)
     const doc = new jsPDF()
+    const groupedByMonth = new Map<string, TimeRecord[]>()
 
-    doc.setFillColor(34, 197, 94)
-    doc.rect(0, 0, 210, 40, "F")
-    doc.setTextColor(255, 255, 255)
-    doc.setFontSize(24)
-    doc.text("Registro de Jornadas", 105, 20, { align: "center" })
-    doc.setFontSize(12)
-    doc.text(`Generado: ${new Date().toLocaleDateString("es-ES")}`, 105, 30, { align: "center" })
+    records.forEach((record) => {
+      const date = new Date(record.clock_in_time)
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+      if (!groupedByMonth.has(key)) {
+        groupedByMonth.set(key, [])
+      }
+      groupedByMonth.get(key)!.push(record)
+    })
 
-    let yPosition = 50
+    const buildHeader = (monthLabel: string) => {
+      doc.setFontSize(16)
+      doc.setTextColor(0, 0, 0)
+      doc.text("REGISTRO DE JORNADA", 105, 16, { align: "center" })
+      doc.setFontSize(10)
+      doc.text(`EMPRESA: ${meta.companyName}`, 14, 26)
+      doc.text(`CIF: ${meta.companyCif}`, 14, 32)
+      doc.text(`TRABAJADOR: ${meta.employeeName}`, 14, 38)
+      doc.text(`DNI/NIE: ${meta.employeeDni}`, 14, 44)
+      doc.text(`MES: ${monthLabel}`, 150, 38)
+    }
 
-    const totalRecords = records.length
-    const totalHours = dailyRecords.reduce((sum, day) => sum + day.totalHours, 0)
-
-    doc.setTextColor(0, 0, 0)
-    doc.setFontSize(14)
-    doc.text("Resumen General", 14, yPosition)
-    yPosition += 10
-
-    doc.setFontSize(10)
-    doc.text(`Total de registros: ${totalRecords}`, 14, yPosition)
-    yPosition += 6
-    doc.text(`Total de horas: ${formatHours(totalHours)}`, 14, yPosition)
-    yPosition += 6
-    doc.text(`Días registrados: ${dailyRecords.length}`, 14, yPosition)
-    yPosition += 15
-
-    dailyRecords.forEach((day, dayIndex) => {
-      if (yPosition > 250) {
+    const monthKeys = Array.from(groupedByMonth.keys()).sort()
+    monthKeys.forEach((monthKey, index) => {
+      if (index > 0) {
         doc.addPage()
-        yPosition = 20
       }
 
-      doc.setFillColor(251, 146, 60)
-      doc.rect(14, yPosition - 5, 182, 10, "F")
-      doc.setTextColor(255, 255, 255)
-      doc.setFontSize(12)
-      doc.setFont(undefined, "bold")
-      doc.text(formatDate(day.date), 16, yPosition + 2)
-      doc.text(`Total: ${formatHours(day.totalHours)} / ${formatHours(day.maxHours)} máx`, 190, yPosition + 2, {
-        align: "right",
-      })
-      yPosition += 12
+      const [yearStr, monthStr] = monthKey.split("-")
+      const monthLabel = `${monthStr}/${yearStr}`
+      buildHeader(monthLabel)
 
-      const tableData = day.records.map((record) => [
-        record.profiles.full_name,
-        record.work_centers?.name || "N/A",
-        formatTime(record.clock_in_time),
-        record.clock_out_time ? formatTime(record.clock_out_time) : "En curso",
-        formatHours(record.calculated_hours || record.total_hours),
-      ])
+      const year = Number.parseInt(yearStr, 10)
+      const month = Number.parseInt(monthStr, 10) - 1
+      const daysInMonth = new Date(year, month + 1, 0).getDate()
+
+      const recordsByDay = new Map<number, TimeRecord>()
+      groupedByMonth.get(monthKey)!.forEach((record) => {
+        const day = new Date(record.clock_in_time).getDate()
+        if (!recordsByDay.has(day)) {
+          recordsByDay.set(day, record)
+        }
+      })
+
+      const tableRows: Array<(string | number)> = []
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        const record = recordsByDay.get(day)
+        if (record) {
+          const morningIn = formatTime(record.clock_in_time)
+          const morningOut = record.clock_out_time ? formatTime(record.clock_out_time) : ""
+          const afternoonIn = record.afternoon_clock_in_time ? formatTime(record.afternoon_clock_in_time) : ""
+          const afternoonOut = record.afternoon_clock_out_time ? formatTime(record.afternoon_clock_out_time) : ""
+          const breakMinutes = record.break_minutes ? String(record.break_minutes) : ""
+          const hours = record.calculated_hours || record.total_hours || 0
+          tableRows.push([
+            day,
+            record.work_centers?.name || "",
+            morningIn,
+            morningOut,
+            afternoonIn,
+            afternoonOut,
+            breakMinutes,
+            hours ? hours.toFixed(2) : "",
+          ])
+        } else {
+          tableRows.push([day, "", "", "", "", "", "", ""])
+        }
+      }
 
       autoTable(doc, {
-        startY: yPosition,
-        head: [["Empleado", "Centro", "Entrada", "Salida", "Horas"]],
-        body: tableData,
+        startY: 54,
+        head: [["Día", "Centro", "Entrada M", "Salida M", "Entrada T", "Salida T", "Descanso", "Horas"]],
+        body: tableRows,
         theme: "grid",
         headStyles: {
           fillColor: [0, 0, 0],
           textColor: [255, 255, 255],
-          fontSize: 9,
+          fontSize: 8,
           fontStyle: "bold",
         },
         bodyStyles: {
-          fontSize: 8,
+          fontSize: 7,
         },
         columnStyles: {
-          0: { cellWidth: 50 },
-          1: { cellWidth: 40 },
-          2: { cellWidth: 25 },
-          3: { cellWidth: 25 },
-          4: { cellWidth: 25, halign: "right" },
+          0: { cellWidth: 10 },
+          1: { cellWidth: 36 },
+          2: { cellWidth: 18 },
+          3: { cellWidth: 18 },
+          4: { cellWidth: 18 },
+          5: { cellWidth: 18 },
+          6: { cellWidth: 18 },
+          7: { cellWidth: 16, halign: "right" },
         },
         margin: { left: 14, right: 14 },
       })
-
-      yPosition = (doc as any).lastAutoTable.finalY + 10
     })
 
-    const filename = `registros_${new Date().toISOString().split("T")[0]}.pdf`
+    const filename = `registro_jornada_${new Date().toISOString().split("T")[0]}.pdf`
+
+    if (isNativeRuntime()) {
+      const pdfBuffer = doc.output("arraybuffer")
+      await writeAndShareBinaryFile(filename, pdfBuffer as ArrayBuffer)
+      return true
+    }
+
     doc.save(filename)
 
     setTimeout(() => {
@@ -646,6 +750,12 @@ export const exportToExcelXML = async (
 </Workbook>`
 
     const filename = `hoja_jornada_${employeeName.replace(/\s+/g, "_")}_${month}_${year}.xls`
+
+    if (isNativeRuntime()) {
+      await writeAndShareTextFile(filename, xml)
+      return true
+    }
+
     const blob = new Blob([xml], { type: "application/vnd.ms-excel" })
 
     const url = URL.createObjectURL(blob)
@@ -666,4 +776,88 @@ export const exportToExcelXML = async (
     console.error("Error al exportar Excel XML:", error)
     throw error
   }
+}
+
+const writeAndShareTextFile = async (filename: string, content: string) => {
+  await Filesystem.requestPermissions()
+  const directories: Directory[] = [Directory.Cache, Directory.Data, Directory.Documents]
+  let lastError: unknown
+
+  for (const directory of directories) {
+    try {
+      await Filesystem.writeFile({
+        path: filename,
+        data: content,
+        directory,
+        encoding: Encoding.UTF8,
+      })
+
+      const { uri } = await Filesystem.getUri({
+        path: filename,
+        directory,
+      })
+
+      await Share.share({
+        title: filename,
+        text: "Informe de registros",
+        url: uri,
+      })
+      return
+    } catch (error) {
+      console.error(`Error guardando en ${directory}:`, error)
+      lastError = error
+    }
+  }
+
+  throw lastError ?? new Error("No se pudo crear el archivo para compartir.")
+}
+
+const writeAndShareBinaryFile = async (filename: string, data: ArrayBuffer) => {
+  await Filesystem.requestPermissions()
+  const base64Data = arrayBufferToBase64(data)
+  const directories: Directory[] = [Directory.Cache, Directory.Data, Directory.Documents]
+  let lastError: unknown
+
+  for (const directory of directories) {
+    try {
+      await Filesystem.writeFile({
+        path: filename,
+        data: base64Data,
+        directory,
+      })
+
+      const { uri } = await Filesystem.getUri({
+        path: filename,
+        directory,
+      })
+
+      await Share.share({
+        title: filename,
+        text: "Informe de registros",
+        url: uri,
+      })
+      return
+    } catch (error) {
+      console.error(`Error guardando en ${directory}:`, error)
+      lastError = error
+    }
+  }
+
+  throw lastError ?? new Error("No se pudo crear el archivo para compartir.")
+}
+
+const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
+  let binary = ""
+  const bytes = new Uint8Array(buffer)
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary)
+}
+
+const isNativeRuntime = (): boolean => {
+  if (!Capacitor) return false
+  if (Capacitor.isNativePlatform?.()) return true
+  const platform = Capacitor.getPlatform?.()
+  return platform ? platform !== "web" : false
 }

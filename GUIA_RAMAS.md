@@ -92,3 +92,4 @@ git diff main..desarrollo
 ✅ **Historial limpio**: Los cambios experimentales no afectan `main` hasta que los fusiones
 
 
+

@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect } from "react"
-// import { startNativeBackgroundTracking } from "@/lib/native-background-tracking"
+import { useEffect, useState } from "react"
+import { startBackgroundTracking } from "@/lib/background-tracking"
 import { requestNotificationPermission } from "@/lib/notification-utils"
 import { requestAllPermissions } from "@/lib/permissions"
 
@@ -11,8 +11,20 @@ interface BackgroundTrackingInitializerProps {
 }
 
 export function BackgroundTrackingInitializer({ userId, autoStart = true }: BackgroundTrackingInitializerProps) {
+  const [isEnabled, setIsEnabled] = useState(false)
+
   useEffect(() => {
     if (!userId || !autoStart) return
+    const storageKey = `auto_clock_enabled_${userId}`
+
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(storageKey)
+      if (stored !== "true") {
+        setIsEnabled(false)
+        return
+      }
+      setIsEnabled(true)
+    }
 
     const initializeTracking = async () => {
       console.log("[v0] 🚀 Inicializando sistema de fichaje automático...")
@@ -33,21 +45,16 @@ export function BackgroundTrackingInitializer({ userId, autoStart = true }: Back
       console.log("[v0] 3/4 Procesando permisos...")
       await new Promise((resolve) => setTimeout(resolve, 1500))
 
-      console.log("[v0] 4/4 Iniciando rastreo nativo en segundo plano...")
-      // const started = await startNativeBackgroundTracking(userId)
-
-      // if (started) {
-      //   console.log("[v0] ✅ Sistema de fichaje automático iniciado correctamente")
-      //   console.log("[v0] ✅ El sistema funcionará incluso con la app cerrada")
-      //   console.log("[v0] ✅ El tracking se reiniciará automáticamente al reiniciar el dispositivo")
-      //   console.log("[v0] ℹ️ Asegúrate de que la app no esté en la lista de optimización de batería")
-      // } else {
-      //   console.error("[v0] ❌ No se pudo iniciar el rastreo nativo")
-      //   console.error("[v0] ℹ️ Verifica que los permisos de ubicación estén activados en 'Permitir siempre'")
-      //   alert(
-      //     "No se pudo iniciar el fichaje automático. Por favor, verifica los permisos de ubicación en la configuración de la app.",
-      //   )
-      // }
+      console.log("[v0] 4/4 Iniciando rastreo en segundo plano...")
+      const started = await startBackgroundTracking(userId)
+      if (!started) {
+        console.error("[v0] ❌ No se pudo iniciar el rastreo en segundo plano")
+        setIsEnabled(false)
+        if (typeof window !== "undefined") {
+          window.localStorage.removeItem(storageKey)
+        }
+        return
+      }
 
       console.log("[v0] ✅ Permisos configurados correctamente")
       console.log("[v0] ℹ️ El fichaje automático está activo mediante el servicio nativo de Android")
@@ -61,6 +68,10 @@ export function BackgroundTrackingInitializer({ userId, autoStart = true }: Back
 
     return () => clearTimeout(timer)
   }, [userId, autoStart])
+
+  if (!isEnabled) {
+    return null
+  }
 
   return (
     <div className="fixed bottom-4 right-4 bg-green-500 text-white px-3 py-2 rounded-full text-xs shadow-lg z-50 flex items-center gap-2">

@@ -61,9 +61,21 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
     }
 
     const supabase = createClient()
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("company_id")
+      .eq("id", userId)
+      .single()
+
+    if (profileError || !profile?.company_id) {
+      console.error("[v0] Usuario sin empresa asociada")
+      return false
+    }
+
     const { data: workCenters, error: centersError } = await supabase
       .from("work_centers")
       .select("*")
+      .eq("company_id", profile.company_id)
       .eq("is_active", true)
 
     if (centersError || !workCenters || workCenters.length === 0) {
@@ -72,6 +84,21 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
     }
 
     console.log(`[v0] Configurando rastreo para ${workCenters.length} centros de trabajo`)
+    let earlyArrivalMinutes = 0
+    try {
+      const { data: tolerance } = await supabase
+        .from("schedule_tolerance_settings")
+        .select("early_arrival_threshold, enabled")
+        .eq("company_id", profile.company_id)
+        .is("work_center_id", null)
+        .single()
+
+      if (tolerance && tolerance.enabled) {
+        earlyArrivalMinutes = tolerance.early_arrival_threshold || 0
+      }
+    } catch (toleranceError) {
+      console.error("[v0] Error al obtener tolerancia:", toleranceError)
+    }
 
     if (watcherId) {
       try {
@@ -180,10 +207,10 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
             await autoClockOut(currentUserId, activeRecord.id, "Cambio de centro de trabajo")
 
             const currentTime = now.toTimeString().slice(0, 5)
-            const isWithinSchedule = checkIfWithinSchedule(currentTime, nearestCenter)
+            const isWithinSchedule = checkIfWithinSchedule(currentTime, nearestCenter, earlyArrivalMinutes)
 
             if (isWithinSchedule) {
-              await autoClockIn(currentUserId, nearestCenter.id, nearestCenter.name, nearestCenter)
+            await autoClockIn(currentUserId, nearestCenter.id, nearestCenter.name, nearestCenter, earlyArrivalMinutes)
               currentWorkCenterId = nearestCenter.id
             } else {
               console.log("[v0] RECHAZADO: Nuevo centro fuera de horario")
@@ -193,7 +220,7 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
 
           if (nearestCenter && nearestCenter.id === activeRecord.work_center_id) {
             const currentTime = now.toTimeString().slice(0, 5)
-            const isWithinSchedule = checkIfWithinSchedule(currentTime, activeCenter)
+            const isWithinSchedule = checkIfWithinSchedule(currentTime, activeCenter, earlyArrivalMinutes)
 
             if (!isWithinSchedule) {
               console.log("[v0] Fin de turno alcanzado, fichando salida")
@@ -213,7 +240,7 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
 
         if (nearestCenter) {
           const currentTime = now.toTimeString().slice(0, 5)
-          const isWithinSchedule = checkIfWithinSchedule(currentTime, nearestCenter)
+          const isWithinSchedule = checkIfWithinSchedule(currentTime, nearestCenter, earlyArrivalMinutes)
 
           console.log("[v0] Estado:", {
             nearestCenter: nearestCenter.name,
@@ -225,7 +252,7 @@ export async function startNativeBackgroundTracking(userId: string): Promise<boo
 
           if (isWithinSchedule) {
             console.log("[v0] Condiciones cumplidas para fichaje de ENTRADA")
-            await autoClockIn(currentUserId, nearestCenter.id, nearestCenter.name, nearestCenter)
+            await autoClockIn(currentUserId, nearestCenter.id, nearestCenter.name, nearestCenter, earlyArrivalMinutes)
             currentWorkCenterId = nearestCenter.id
           } else {
             console.log("[v0] Cerca del centro pero FUERA DE HORARIO - Fichaje rechazado")
@@ -302,26 +329,35 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
 /**
  * Verifica si la hora actual está dentro del horario del centro
  */
-function checkIfWithinSchedule(currentTime: string, center: WorkCenter): boolean {
+function timeToMinutes(timeStr: string): number {
+  const [hours, minutes] = timeStr.split(":").map(Number)
+  return hours * 60 + minutes
+}
+
+function checkIfWithinSchedule(currentTime: string, center: WorkCenter, earlyArrivalMinutes = 0): boolean {
   console.log("[v0] Verificando horario - Hora actual:", currentTime)
   console.log("[v0] Tipo de turno:", center.shift_type)
   console.log("[v0] Horario mañana:", center.morning_start, "-", center.morning_end)
 
+  const currentMinutes = timeToMinutes(currentTime)
+  const tolerance = Math.max(0, earlyArrivalMinutes || 0)
+  const morningStart = timeToMinutes(center.morning_start) - tolerance
+  const morningEnd = timeToMinutes(center.morning_end)
+
   if (center.shift_type === "single") {
     // Turno continuo
-    const isWithin = currentTime >= center.morning_start && currentTime <= center.morning_end
+    const isWithin = currentMinutes >= morningStart && currentMinutes <= morningEnd
     console.log("[v0] Turno continuo - Dentro de horario:", isWithin)
     return isWithin
   } else if (center.shift_type === "split") {
     // Turno partido
     console.log("[v0] Horario tarde:", center.afternoon_start, "-", center.afternoon_end)
 
-    const inMorningShift = currentTime >= center.morning_start && currentTime <= center.morning_end
+    const inMorningShift = currentMinutes >= morningStart && currentMinutes <= morningEnd
+    const afternoonStart = center.afternoon_start ? timeToMinutes(center.afternoon_start) - tolerance : null
+    const afternoonEnd = center.afternoon_end ? timeToMinutes(center.afternoon_end) : null
     const inAfternoonShift =
-      center.afternoon_start &&
-      center.afternoon_end &&
-      currentTime >= center.afternoon_start &&
-      currentTime <= center.afternoon_end
+      afternoonStart !== null && afternoonEnd !== null && currentMinutes >= afternoonStart && currentMinutes <= afternoonEnd
 
     console.log("[v0] En turno mañana:", inMorningShift)
     console.log("[v0] En turno tarde:", inAfternoonShift)
@@ -332,10 +368,28 @@ function checkIfWithinSchedule(currentTime: string, center: WorkCenter): boolean
   return false
 }
 
+function isWithinAfternoonWindow(center: WorkCenter, earlyArrivalMinutes = 0): boolean {
+  if (center.shift_type !== "split" || !center.afternoon_start || !center.afternoon_end) {
+    return false
+  }
+  const now = new Date()
+  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const tolerance = Math.max(0, earlyArrivalMinutes || 0)
+  const afternoonStart = timeToMinutes(center.afternoon_start) - tolerance
+  const afternoonEnd = timeToMinutes(center.afternoon_end)
+  return currentMinutes >= afternoonStart && currentMinutes <= afternoonEnd
+}
+
 /**
  * Ficha entrada automáticamente
  */
-async function autoClockIn(userId: string, workCenterId: string, workCenterName: string, workCenter: WorkCenter) {
+async function autoClockIn(
+  userId: string,
+  workCenterId: string,
+  workCenterName: string,
+  workCenter: WorkCenter,
+  earlyArrivalMinutes: number,
+) {
   try {
     const vacationCheck = await checkEmployeeOnVacation(userId)
     if (vacationCheck.onVacation) {
@@ -351,7 +405,7 @@ async function autoClockIn(userId: string, workCenterId: string, workCenterName:
 
     const now = new Date()
     const currentTime = now.toTimeString().slice(0, 5)
-    const isWithinSchedule = checkIfWithinSchedule(currentTime, workCenter)
+    const isWithinSchedule = checkIfWithinSchedule(currentTime, workCenter, earlyArrivalMinutes)
 
     if (!isWithinSchedule) {
       console.log("[v0] FICHAJE RECHAZADO - Fuera del horario laboral permitido")
@@ -400,6 +454,43 @@ async function autoClockIn(userId: string, workCenterId: string, workCenterName:
 
     if (existingRecord) {
       console.log("[v0] Ya existe un registro activo del día, no se crea uno nuevo")
+      return
+    }
+
+    const { data: latestRecord } = await supabase
+      .from("time_records")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("work_center_id", workCenterId)
+      .gte("clock_in_time", `${today}T00:00:00`)
+      .order("clock_in_time", { ascending: false })
+      .limit(1)
+      .single()
+
+    if (latestRecord) {
+      if (workCenter.shift_type === "split" && !latestRecord.afternoon_clock_in_time) {
+        if (!isWithinAfternoonWindow(workCenter, earlyArrivalMinutes)) {
+          console.log("[v0] Aún no es horario de tarde, no se registra entrada de tarde")
+          return
+        }
+        const { error } = await supabase
+          .from("time_records")
+          .update({
+            afternoon_clock_in_time: new Date().toISOString(),
+          })
+          .eq("id", latestRecord.id)
+
+        if (error) {
+          console.error("[v0] Error al fichar entrada de tarde:", error)
+          return
+        }
+
+        console.log("[v0] ✅ Fichaje de ENTRADA de tarde automático realizado exitosamente")
+        await showClockNotification("✅ Entrada Fichada (Tarde)", `Has fichado entrada en ${workCenterName}`)
+        return
+      }
+
+      console.log("[v0] Registro del día ya existe, no se crea uno nuevo")
       return
     }
 

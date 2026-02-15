@@ -28,14 +28,27 @@ interface WorkCenter {
   max_daily_hours: number
 }
 
+interface EmployeeSchedule {
+  shift_type: "single" | "split"
+  morning_start: string
+  morning_end: string
+  afternoon_start?: string | null
+  afternoon_end?: string | null
+  working_days: string[]
+}
+
 interface ClockInOutCardProps {
   activeRecord: {
     id: string
     clock_in_time: string
+    clock_out_time: string | null
     clock_in_latitude: number
     clock_in_longitude: number
     clock_in_address: string | null
     work_center_id: string | null
+    afternoon_clock_in_time?: string | null
+    afternoon_clock_out_time?: string | null
+    calculated_hours?: number | null
   } | null
   userId: string
   onClockChange?: () => void
@@ -47,6 +60,12 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   const [currentTime, setCurrentTime] = useState(new Date())
   const [elapsedTime, setElapsedTime] = useState("")
   const [nearestCenter, setNearestCenter] = useState<WorkCenter | null>(null)
+  const [scheduleSource, setScheduleSource] = useState<"employee" | "center">("center")
+  const [earlyArrivalMinutes, setEarlyArrivalMinutes] = useState(15)
+  const [lateArrivalMinutes, setLateArrivalMinutes] = useState(10)
+  const [earlyDepartureMinutes, setEarlyDepartureMinutes] = useState(10)
+  const [lateDepartureMinutes, setLateDepartureMinutes] = useState(30)
+  const [toleranceEnabled, setToleranceEnabled] = useState(true)
   const [isCheckingLocation, setIsCheckingLocation] = useState(false)
   const [validationStatus, setValidationStatus] = useState<{
     distance: boolean
@@ -55,6 +74,97 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
   } | null>(null)
   const [permissionGranted, setPermissionGranted] = useState(false)
   const router = useRouter()
+
+  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371e3
+    const φ1 = (lat1 * Math.PI) / 180
+    const φ2 = (lat2 * Math.PI) / 180
+    const Δφ = ((lat2 - lat1) * Math.PI) / 180
+    const Δλ = ((lon2 - lon1) * Math.PI) / 180
+
+    const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2)
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+
+    return R * c
+  }
+
+  const timeToMinutes = (timeStr: string) => {
+    const [hours, minutes] = timeStr.split(":").map(Number)
+    return hours * 60 + minutes
+  }
+
+  const isWithinScheduleWithTolerance = (center: WorkCenter, currentTimeStr: string) => {
+    const currentMinutes = timeToMinutes(currentTimeStr)
+    const tolerance = Math.max(0, earlyArrivalMinutes || 0)
+
+    const morningStart = timeToMinutes(center.morning_start) - tolerance
+    const morningEnd = timeToMinutes(center.morning_end)
+
+    if (center.shift_type === "single") {
+      return currentMinutes >= morningStart && currentMinutes <= morningEnd
+    }
+
+    const afternoonStart = center.afternoon_start ? timeToMinutes(center.afternoon_start) - tolerance : null
+    const afternoonEnd = center.afternoon_end ? timeToMinutes(center.afternoon_end) : null
+
+    const inMorning = currentMinutes >= morningStart && currentMinutes <= morningEnd
+    const inAfternoon =
+      afternoonStart !== null &&
+      afternoonEnd !== null &&
+      currentMinutes >= afternoonStart &&
+      currentMinutes <= afternoonEnd
+
+    return inMorning || inAfternoon
+  }
+
+  const getEmployeeSchedule = async (
+    companyId: string,
+    workCenterId: string,
+  ): Promise<EmployeeSchedule | null> => {
+    const supabase = createClient()
+    const today = new Date().toISOString().split("T")[0]
+
+    const { data, error } = await supabase
+      .from("employee_schedules")
+      .select("shift_type, morning_start, morning_end, afternoon_start, afternoon_end, working_days")
+      .eq("company_id", companyId)
+      .eq("work_center_id", workCenterId)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .or(`valid_from.is.null,valid_from.lte.${today}`)
+      .or(`valid_until.is.null,valid_until.gte.${today}`)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .single()
+
+    if (error && error.code !== "PGRST116") {
+      console.error("[v0] Error al obtener horario personalizado:", error)
+    }
+
+    return data || null
+  }
+
+  const loadToleranceSettings = async (companyId: string) => {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from("schedule_tolerance_settings")
+      .select("early_arrival_threshold, late_arrival_tolerance, early_departure_tolerance, late_departure_threshold, enabled")
+      .eq("company_id", companyId)
+      .is("work_center_id", null)
+      .single()
+
+    if (error && error.code !== "PGRST116") {
+      console.error("[v0] Error al obtener tolerancia:", error)
+    }
+
+    if (data) {
+      setToleranceEnabled(data.enabled ?? true)
+      setEarlyArrivalMinutes(data.early_arrival_threshold || 0)
+      setLateArrivalMinutes(data.late_arrival_tolerance || 0)
+      setEarlyDepartureMinutes(data.early_departure_tolerance || 0)
+      setLateDepartureMinutes(data.late_departure_threshold || 0)
+    }
+  }
 
   // Update current time every second
   useEffect(() => {
@@ -165,35 +275,71 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       const supabase = createClient()
 
-      console.log("[v0] Llamando a get_nearest_work_center...")
-      const { data, error: centerError } = await supabase.rpc("get_nearest_work_center", {
-        user_lat: location.latitude,
-        user_lon: location.longitude,
-      })
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("company_id")
+        .eq("id", userId)
+        .single()
 
-      console.log("[v0] Respuesta de get_nearest_work_center:", { data, error: centerError })
+      if (profileError || !profile?.company_id) {
+        console.error("[v0] No se pudo obtener la empresa del usuario:", profileError)
+        setError("No tienes empresa asociada. Contacta con tu administrador.")
+        setNearestCenter(null)
+        return
+      }
+      await loadToleranceSettings(profile.company_id)
 
-      if (centerError) {
-        console.error("[v0] Error al buscar centro:", centerError)
-        throw centerError
+      const { data: centers, error: centersError } = await supabase
+        .from("work_centers")
+        .select("*")
+        .eq("company_id", profile.company_id)
+        .eq("is_active", true)
+
+      if (centersError) {
+        console.error("[v0] Error al buscar centros:", centersError)
+        throw centersError
       }
 
-      if (!data || data.length === 0) {
+      if (!centers || centers.length === 0) {
         setError("No hay centros de trabajo disponibles. Contacta con tu administrador.")
         setNearestCenter(null)
         return
       }
 
-      const center = data[0] as WorkCenter
+      const centersWithDistance = centers.map((center) => ({
+        ...center,
+        distance_meters: calculateDistance(location.latitude, location.longitude, center.latitude, center.longitude),
+      }))
+
+      const center = centersWithDistance.reduce((nearest, current) =>
+        current.distance_meters < nearest.distance_meters ? current : nearest,
+      ) as WorkCenter
       console.log("[v0] Centro más cercano:", center)
-      setNearestCenter(center)
+      let effectiveCenter: WorkCenter = center
+      const employeeSchedule = await getEmployeeSchedule(profile.company_id, center.id)
+      if (employeeSchedule) {
+        effectiveCenter = {
+          ...center,
+          shift_type: employeeSchedule.shift_type,
+          morning_start: employeeSchedule.morning_start,
+          morning_end: employeeSchedule.morning_end,
+          afternoon_start: employeeSchedule.afternoon_start ?? null,
+          afternoon_end: employeeSchedule.afternoon_end ?? null,
+          working_days: employeeSchedule.working_days,
+        }
+        setScheduleSource("employee")
+      } else {
+        setScheduleSource("center")
+      }
+
+      setNearestCenter(effectiveCenter)
 
       const isWithinDistance = center.distance_meters <= center.max_distance_meters
 
       const now = new Date()
       const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
       const currentDay = dayNames[now.getDay()]
-      const isWorkingDay = center.working_days.includes(currentDay)
+      const isWorkingDay = effectiveCenter.working_days.includes(currentDay)
 
       // Obtener hora actual en formato HH:MM local
       const currentHour = now.getHours().toString().padStart(2, "0")
@@ -205,40 +351,27 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       console.log("[v0] - Es día laborable:", isWorkingDay)
       console.log("[v0] - Días laborables del centro:", center.working_days)
       console.log("[v0] - Hora actual:", currentTimeStr)
-      console.log("[v0] - Tipo de turno:", center.shift_type)
-      console.log("[v0] - Horario mañana:", center.morning_start, "-", center.morning_end)
-      if (center.shift_type === "split") {
-        console.log("[v0] - Horario tarde:", center.afternoon_start, "-", center.afternoon_end)
+      console.log("[v0] - Tipo de turno:", effectiveCenter.shift_type)
+      console.log("[v0] - Horario mañana:", effectiveCenter.morning_start, "-", effectiveCenter.morning_end)
+      if (effectiveCenter.shift_type === "split") {
+        console.log("[v0] - Horario tarde:", effectiveCenter.afternoon_start, "-", effectiveCenter.afternoon_end)
       }
 
       let isWithinSchedule = false
       let scheduleMessage = ""
 
-      if (center.shift_type === "single") {
-        // Turno continuo
-        isWithinSchedule = currentTimeStr >= center.morning_start && currentTimeStr <= center.morning_end
-        scheduleMessage = `${center.morning_start} - ${center.morning_end}`
-        console.log("[v0] - Turno continuo, dentro de horario:", isWithinSchedule)
-      } else {
-        // Turno partido
-        const inMorningShift = currentTimeStr >= center.morning_start && currentTimeStr <= center.morning_end
-        const inAfternoonShift =
-          center.afternoon_start &&
-          center.afternoon_end &&
-          currentTimeStr >= center.afternoon_start &&
-          currentTimeStr <= center.afternoon_end
-        isWithinSchedule = inMorningShift || inAfternoonShift
-        scheduleMessage = `${center.morning_start}-${center.morning_end} y ${center.afternoon_start}-${center.afternoon_end}`
-        console.log("[v0] - Turno partido, en turno mañana:", inMorningShift)
-        console.log("[v0] - Turno partido, en turno tarde:", inAfternoonShift)
-        console.log("[v0] - Dentro de algún turno:", isWithinSchedule)
-      }
+      isWithinSchedule = isWithinScheduleWithTolerance(effectiveCenter, currentTimeStr)
+      scheduleMessage =
+        effectiveCenter.shift_type === "single"
+          ? `${effectiveCenter.morning_start} - ${effectiveCenter.morning_end}`
+          : `${effectiveCenter.morning_start}-${effectiveCenter.morning_end} y ${effectiveCenter.afternoon_start}-${effectiveCenter.afternoon_end}`
+      console.log("[v0] - Dentro de algún turno:", isWithinSchedule)
 
       if (!isWorkingDay) {
         setValidationStatus({
           distance: isWithinDistance,
           schedule: false,
-          message: `Hoy no es un día laborable en "${center.name}". Días permitidos: ${center.working_days
+          message: `Hoy no es un día laborable en "${center.name}". Días permitidos: ${effectiveCenter.working_days
             .map((d) => {
               const days: Record<string, string> = {
                 monday: "Lun",
@@ -308,19 +441,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const currentMinute = now.getMinutes().toString().padStart(2, "0")
       const currentTimeStr = `${currentHour}:${currentMinute}`
 
-      let isWithinSchedule = false
-      if (nearestCenter.shift_type === "single") {
-        isWithinSchedule = currentTimeStr >= nearestCenter.morning_start && currentTimeStr <= nearestCenter.morning_end
-      } else {
-        const inMorningShift =
-          currentTimeStr >= nearestCenter.morning_start && currentTimeStr <= nearestCenter.morning_end
-        const inAfternoonShift =
-          nearestCenter.afternoon_start &&
-          nearestCenter.afternoon_end &&
-          currentTimeStr >= nearestCenter.afternoon_start &&
-          currentTimeStr <= nearestCenter.afternoon_end
-        isWithinSchedule = inMorningShift || inAfternoonShift
-      }
+      const isWithinSchedule = isWithinScheduleWithTolerance(nearestCenter, currentTimeStr)
 
       if (!isWithinSchedule) {
         setError(
@@ -372,30 +493,14 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       const location = await getLocation()
       const supabase = createClient()
 
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      const todayISO = today.toISOString()
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("company_id")
+        .eq("id", userId)
+        .single()
 
-      const { data: existingRecords } = await supabase
-        .from("time_records")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("work_center_id", nearestCenter.id)
-        .gte("clock_in_time", todayISO)
-        .order("clock_in_time", { ascending: false })
-        .limit(1)
-
-      if (existingRecords && existingRecords.length > 0) {
-        const existingRecord = existingRecords[0]
-
-        if (existingRecord.clock_out_time) {
-          console.log("[v0] Registro del día ya tiene salida, creando nuevo registro")
-        } else {
-          console.log("[v0] Ya existe un registro activo de hoy, no se crea uno nuevo")
-          await showClockNotification("ℹ️ Ya fichado", `Ya tienes un fichaje activo en ${nearestCenter.name}`)
-          router.refresh()
-          return
-        }
+      if (profileError || !profile?.company_id) {
+        throw new Error("No tienes empresa asociada. Contacta con tu administrador.")
       }
 
       const clockInTime = new Date()
@@ -423,28 +528,84 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         }
       }
 
-      const adjustedClockInTime = new Date()
+      let adjustedClockInTime = new Date()
       const [startHour, startMinute] = scheduledShiftStart.split(":").map(Number)
-
-      // Permitir margen de tolerancia: 15 minutos antes y 30 minutos después
       const scheduledStartTime = new Date(adjustedClockInTime)
       scheduledStartTime.setHours(startHour, startMinute, 0, 0)
 
       const timeDiffMinutes = (adjustedClockInTime.getTime() - scheduledStartTime.getTime()) / (1000 * 60)
+      const lateTolerance = toleranceEnabled ? lateArrivalMinutes : 0
 
-      console.log("[v0] Fichaje entrada - Diferencia con hora programada:", timeDiffMinutes, "minutos")
+      if (timeDiffMinutes > lateTolerance) {
+        const arrivedNow = window.confirm(
+          "Has fichado fuera del margen de tolerancia.\n\n¿Has llegado ahora?\n\nAceptar = Llegué ahora\nCancelar = Olvidé fichar",
+        )
+        if (!arrivedNow) {
+          adjustedClockInTime = scheduledStartTime
+        }
+      }
 
-      // Si ficha dentro del margen de tolerancia (-15 a +30 min), ajustar a la hora programada
-      if (timeDiffMinutes >= -15 && timeDiffMinutes <= 30) {
-        adjustedClockInTime.setHours(startHour, startMinute, 0, 0)
-        console.log("[v0] Fichaje entrada - Ajustando a hora programada:", scheduledShiftStart)
-      } else {
-        console.log("[v0] Fichaje entrada - Usando hora real (fuera del margen de tolerancia)")
+      console.log("[v0] Fichaje entrada - Hora registrada:", adjustedClockInTime.toISOString())
+
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      const todayISO = today.toISOString()
+
+      const { data: existingRecords } = await supabase
+        .from("time_records")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("work_center_id", nearestCenter.id)
+        .eq("company_id", profile.company_id)
+        .gte("clock_in_time", todayISO)
+        .order("clock_in_time", { ascending: false })
+        .limit(1)
+
+      if (existingRecords && existingRecords.length > 0) {
+        const existingRecord = existingRecords[0]
+
+        if (existingRecord.clock_out_time) {
+          if (nearestCenter.shift_type === "split" && !existingRecord.afternoon_clock_in_time) {
+            console.log("[v0] Turno partido: registrando entrada de tarde en el mismo registro")
+            const { error: updateError } = await supabase
+              .from("time_records")
+              .update({
+                afternoon_clock_in_time: adjustedClockInTime.toISOString(),
+                afternoon_clock_in_address: location.address,
+              })
+              .eq("id", existingRecord.id)
+
+            if (updateError) throw updateError
+
+            await showClockNotification("✅ Fichaje de Entrada (Tarde)", `Has fichado entrada en ${nearestCenter.name}`)
+
+            if (onClockChange) {
+              onClockChange()
+            }
+            router.refresh()
+            return
+          }
+
+          if (nearestCenter.shift_type === "split" && existingRecord.afternoon_clock_in_time) {
+            console.log("[v0] Ya existe fichaje de tarde activo, no se crea uno nuevo")
+            await showClockNotification("ℹ️ Ya fichado", `Ya tienes un fichaje activo en ${nearestCenter.name}`)
+            router.refresh()
+            return
+          }
+
+          console.log("[v0] Registro del día ya tiene salida, creando nuevo registro")
+        } else {
+          console.log("[v0] Ya existe un registro activo de hoy, no se crea uno nuevo")
+          await showClockNotification("ℹ️ Ya fichado", `Ya tienes un fichaje activo en ${nearestCenter.name}`)
+          router.refresh()
+          return
+        }
       }
 
       const { error: insertError } = await supabase.from("time_records").insert({
         user_id: userId,
         work_center_id: nearestCenter.id,
+        company_id: profile.company_id,
         clock_in_time: adjustedClockInTime.toISOString(), // Usar hora ajustada
         clock_in_latitude: location.latitude,
         clock_in_longitude: location.longitude,
@@ -495,39 +656,26 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
 
       const { data: recordData } = await supabase
         .from("time_records")
-        .select("scheduled_shift_end, clock_in_time")
+        .select(
+          "company_id, scheduled_shift_end, clock_in_time, clock_out_time, afternoon_clock_in_time, afternoon_clock_out_time",
+        )
         .eq("id", activeRecord.id)
         .single()
 
-      const clockOutTime = new Date()
+      if (recordData) {
+        const hasOpenMorning = recordData.clock_out_time === null
+        const hasOpenAfternoon = Boolean(recordData.afternoon_clock_in_time && !recordData.afternoon_clock_out_time)
 
-      if (recordData?.scheduled_shift_end) {
-        const [endHour, endMinute] = recordData.scheduled_shift_end.split(":").map(Number)
-        const scheduledEndTime = new Date()
-        scheduledEndTime.setHours(endHour, endMinute, 0, 0)
-
-        // Permitir margen de tolerancia: 15 minutos antes y después
-        const timeDiffMinutes = (clockOutTime.getTime() - scheduledEndTime.getTime()) / (1000 * 60)
-
-        console.log("[v0] Fichaje salida - Diferencia con hora programada:", timeDiffMinutes, "minutos")
-
-        // Si ficha dentro del margen de tolerancia (-15 a +15 min), ajustar a la hora programada
-        if (timeDiffMinutes >= -15 && timeDiffMinutes <= 15) {
-          clockOutTime.setHours(endHour, endMinute, 0, 0)
-          console.log("[v0] Fichaje salida - Ajustando a hora programada:", recordData.scheduled_shift_end)
-        } else if (timeDiffMinutes > 15) {
-          // Si ficha más tarde, fichar a la hora programada (no permitir horas extras no autorizadas)
-          clockOutTime.setHours(endHour, endMinute, 0, 0)
-          console.log(
-            "[v0] Fichaje salida - Ajustando a hora programada (evitando horas extras):",
-            recordData.scheduled_shift_end,
-          )
-        } else {
-          console.log("[v0] Fichaje salida - Usando hora real (fichaje anticipado)")
+        if (!hasOpenMorning && !hasOpenAfternoon) {
+          setError("La salida ya está registrada para este turno.")
+          if (onClockChange) {
+            onClockChange()
+          }
+          router.refresh()
+          setIsLoading(false)
+          return
         }
       }
-
-      const clockOutTimeISO = clockOutTime.toISOString()
 
       const { data: workCenterData, error: centerError } = await supabase
         .from("work_centers")
@@ -540,8 +688,53 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         throw new Error("No se pudo verificar el centro de trabajo")
       }
 
+      const isAfternoonClockOut = Boolean(
+        recordData?.clock_out_time && recordData?.afternoon_clock_in_time && !recordData?.afternoon_clock_out_time,
+      )
+
+      let clockOutTime = new Date()
+
+      const scheduledShiftEnd = isAfternoonClockOut
+        ? workCenterData?.afternoon_end || recordData?.scheduled_shift_end
+        : recordData?.scheduled_shift_end
+
+      let overtimeMinutes = 0
+
+      if (scheduledShiftEnd) {
+        const [endHour, endMinute] = scheduledShiftEnd.split(":").map(Number)
+        const scheduledEndTime = new Date()
+        scheduledEndTime.setHours(endHour, endMinute, 0, 0)
+
+        const timeDiffMinutes = (clockOutTime.getTime() - scheduledEndTime.getTime()) / (1000 * 60)
+        const earlyTolerance = toleranceEnabled ? earlyDepartureMinutes : 0
+        const lateTolerance = toleranceEnabled ? lateDepartureMinutes : 0
+
+        console.log("[v0] Fichaje salida - Diferencia con hora programada:", timeDiffMinutes, "minutos")
+
+        const withinTolerance = timeDiffMinutes >= -earlyTolerance && timeDiffMinutes <= lateTolerance
+
+        if (!withinTolerance) {
+          const leftNow = window.confirm(
+            "Has fichado fuera del margen de tolerancia.\n\n¿Has salido ahora?\n\nAceptar = Salí ahora\nCancelar = Olvidé fichar",
+          )
+          if (!leftNow) {
+            clockOutTime = scheduledEndTime
+          }
+        }
+
+        if (clockOutTime.getTime() > scheduledEndTime.getTime()) {
+          overtimeMinutes = Math.round((clockOutTime.getTime() - scheduledEndTime.getTime()) / (1000 * 60))
+        }
+      }
+
+      const clockOutTimeISO = clockOutTime.toISOString()
+
       // Calcular horas que se van a trabajar
-      const clockInDate = new Date(activeRecord.clock_in_time)
+      const clockInDate = new Date(
+        isAfternoonClockOut && activeRecord.afternoon_clock_in_time
+          ? activeRecord.afternoon_clock_in_time
+          : activeRecord.clock_in_time,
+      )
       const clockOutDate = new Date(clockOutTimeISO)
       const hoursWorked = (clockOutDate.getTime() - clockInDate.getTime()) / (1000 * 60 * 60)
 
@@ -581,7 +774,7 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
       }
 
       const { data: calculatedData, error: calcError } = await supabase.rpc("calculate_worked_hours", {
-        clock_in_time: activeRecord.clock_in_time,
+        clock_in_time: clockInDate.toISOString(),
         clock_out_time: clockOutTimeISO,
         work_center_id: activeRecord.work_center_id,
       })
@@ -590,28 +783,55 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         console.error("[v0] Error al calcular horas:", calcError)
       }
 
-      const calculatedHours = calculatedData || null
+      let calculatedHours = calculatedData || null
+
+      if (isAfternoonClockOut) {
+        const baseHours = activeRecord.calculated_hours || 0
+        calculatedHours = calculatedHours !== null ? baseHours + calculatedHours : baseHours || null
+      }
 
       console.log("[v0] Horas calculadas:", calculatedHours)
 
-      const { error: updateError } = await supabase
-        .from("time_records")
-        .update({
-          clock_out_time: clockOutTimeISO, // Usar hora ajustada
-          clock_out_latitude: location.latitude,
-          clock_out_longitude: location.longitude,
-          clock_out_address: location.address,
-          calculated_hours: calculatedHours,
-        })
-        .eq("id", activeRecord.id)
+      const updatePayload = isAfternoonClockOut
+        ? {
+            afternoon_clock_out_time: clockOutTimeISO,
+            afternoon_clock_out_address: location.address,
+            calculated_hours: calculatedHours,
+          }
+        : {
+            clock_out_time: clockOutTimeISO, // Usar hora ajustada
+            clock_out_latitude: location.latitude,
+            clock_out_longitude: location.longitude,
+            clock_out_address: location.address,
+            calculated_hours: calculatedHours,
+          }
+
+      const { error: updateError } = await supabase.from("time_records").update(updatePayload).eq("id", activeRecord.id)
 
       if (updateError) throw updateError
+
+      if (overtimeMinutes > 0 && recordData?.company_id) {
+        const overtimeHours = overtimeMinutes / 60
+        const regularHours = calculatedHours ? Math.max(0, calculatedHours - overtimeHours) : 0
+        await supabase.from("overtime_records").insert({
+          company_id: recordData.company_id,
+          user_id: userId,
+          date: new Date().toISOString().split("T")[0],
+          regular_hours: regularHours,
+          overtime_hours: overtimeHours,
+          daytime_overtime: overtimeHours,
+          nighttime_overtime: 0,
+          overtime_type: "manual",
+          reason: "Salida fuera de tolerancia",
+          status: "pending",
+        })
+      }
 
       console.log("[v0] ✅ Fichaje de salida completado exitosamente")
 
       await showClockNotification(
         "✅ Fichaje de Salida",
-        `Has fichado salida. Tiempo trabajado: ${calculatedHours ? calculatedHours.toFixed(2) : "N/A"} horas`,
+        `Has fichado salida. Tiempo trabajado: ${hoursWorked.toFixed(2)} horas`,
       )
 
       if (onClockChange) {
@@ -720,7 +940,9 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
                 <span className="font-medium">{nearestCenter.name}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Horario permitido:</span>
+                <span className="text-muted-foreground">
+                  Horario permitido{scheduleSource === "employee" ? " (personalizado)" : ""}:
+                </span>
                 <span className="font-medium">
                   {nearestCenter.shift_type === "single"
                     ? `${nearestCenter.morning_start} - ${nearestCenter.morning_end}`

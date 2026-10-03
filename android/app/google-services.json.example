@@ -1,0 +1,38 @@
+{
+  "_comment": "Este es un archivo de ejemplo. Descarga tu propio google-services.json desde Firebase Console",
+  "_instructions": [
+    "1. Ve a Firebase Console: https://console.firebase.google.com",
+    "2. Selecciona tu proyecto",
+    "3. Ve a Configuración del proyecto > Tus apps",
+    "4. Descarga google-services.json",
+    "5. Copia el archivo a android/app/google-services.json"
+  ],
+  "project_info": {
+    "project_number": "TU_PROJECT_NUMBER",
+    "firebase_url": "https://TU_PROJECT_ID.firebaseio.com",
+    "project_id": "TU_PROJECT_ID",
+    "storage_bucket": "TU_PROJECT_ID.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "TU_MOBILESDK_APP_ID",
+        "android_client_info": {
+          "package_name": "com.miempresa.fichaje"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "TU_API_KEY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

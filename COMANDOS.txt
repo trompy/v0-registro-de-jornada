@@ -1,0 +1,1 @@
+Cuando haga cambios en el código, ejecutar este comando para generar apk:npm run cap:build && cd android && ./gradlew assembleDebug

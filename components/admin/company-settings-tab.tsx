@@ -1,0 +1,418 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Button } from "@/components/ui/button"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Badge } from "@/components/ui/badge"
+import { createClient } from "@/lib/supabase/client"
+import { Building2, Loader2, UserPlus, Copy, Check, Trash2 } from "lucide-react"
+import Image from "next/image"
+
+interface CompanySettings {
+  id: string
+  company_name: string
+  logo_url: string | null
+  cif: string | null
+}
+
+interface InvitationCode {
+  id: string
+  code: string
+  created_at: string
+  expires_at: string
+  max_uses: number
+  uses_count: number
+  is_active: boolean
+  role: string
+}
+
+interface CompanySettingsTabProps {
+  settings: CompanySettings | null
+}
+
+export function CompanySettingsTab({ settings }: CompanySettingsTabProps) {
+  const [companyName, setCompanyName] = useState(settings?.company_name || "Mi Empresa")
+  const [cif, setCif] = useState(settings?.cif || "")
+  const [logoUrl, setLogoUrl] = useState(settings?.logo_url || "")
+  const [isSaving, setIsSaving] = useState(false)
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+
+  const [invitationCodes, setInvitationCodes] = useState<InvitationCode[]>([])
+  const [isLoadingCodes, setIsLoadingCodes] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const [newCodeMaxUses, setNewCodeMaxUses] = useState(1)
+  const [newCodeExpiryDays, setNewCodeExpiryDays] = useState(7)
+
+  useEffect(() => {
+    loadInvitationCodes()
+  }, [])
+
+  const loadInvitationCodes = async () => {
+    setIsLoadingCodes(true)
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("invitation_codes")
+        .select("*")
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+      setInvitationCodes(data || [])
+    } catch (error) {
+      console.error("[v0] Error loading invitation codes:", error)
+    } finally {
+      setIsLoadingCodes(false)
+    }
+  }
+
+  const generateInvitationCode = async () => {
+    setIsGenerating(true)
+    setMessage(null)
+
+    try {
+      const supabase = createClient()
+
+      // Get current user's company_id
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error("Usuario no autenticado")
+
+      const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", user.id).single()
+
+      if (!profile?.company_id) throw new Error("No se encontró la empresa del usuario")
+
+      // Generate code using database function
+      const { data: codeData, error: codeError } = await supabase.rpc("generate_invitation_code")
+
+      if (codeError) throw codeError
+
+      const expiresAt = new Date()
+      expiresAt.setDate(expiresAt.getDate() + newCodeExpiryDays)
+
+      const { error: insertError } = await supabase.from("invitation_codes").insert({
+        code: codeData,
+        company_id: profile.company_id,
+        created_by: user.id,
+        expires_at: expiresAt.toISOString(),
+        max_uses: newCodeMaxUses,
+        role: "employee",
+      })
+
+      if (insertError) throw insertError
+
+      setMessage({ type: "success", text: `Código de invitación generado: ${codeData}` })
+      await loadInvitationCodes()
+    } catch (error: any) {
+      console.error("[v0] Error generating invitation code:", error)
+      setMessage({ type: "error", text: error.message || "Error al generar código de invitación" })
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const copyToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      setTimeout(() => setCopiedCode(null), 2000)
+    } catch (error) {
+      console.error("[v0] Error copying to clipboard:", error)
+    }
+  }
+
+  const deactivateCode = async (codeId: string) => {
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("invitation_codes").update({ is_active: false }).eq("id", codeId)
+
+      if (error) throw error
+
+      setMessage({ type: "success", text: "Código desactivado correctamente" })
+      await loadInvitationCodes()
+    } catch (error: any) {
+      console.error("[v0] Error deactivating code:", error)
+      setMessage({ type: "error", text: "Error al desactivar el código" })
+    }
+  }
+
+  const handleSave = async () => {
+    setIsSaving(true)
+    setMessage(null)
+
+    try {
+      const supabase = createClient()
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error("Usuario no autenticado")
+
+      const { data: profile } = await supabase.from("profiles").select("company_id").eq("id", user.id).single()
+
+      if (!profile?.company_id) throw new Error("No se encontró la empresa del usuario")
+
+      const { error } = await supabase
+        .from("companies")
+        .update({
+          company_name: companyName,
+          logo_url: logoUrl || null,
+          cif: cif || null,
+        })
+        .eq("id", profile.company_id)
+
+      if (error) throw error
+
+      setMessage({ type: "success", text: "Configuración guardada correctamente" })
+
+      setTimeout(() => {
+        window.location.reload()
+      }, 1000)
+    } catch (error) {
+      console.error("Error saving settings:", error)
+      setMessage({ type: "error", text: "Error al guardar la configuración" })
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString("es-ES", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+  }
+
+  const isExpired = (dateString: string) => {
+    return new Date(dateString) < new Date()
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Building2 className="h-5 w-5" />
+            Configuración de Empresa
+          </CardTitle>
+          <CardDescription>Personaliza el nombre, CIF y logo de tu empresa</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Company Name */}
+          <div className="space-y-2">
+            <Label htmlFor="company-name">Nombre de la Empresa</Label>
+            <Input
+              id="company-name"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="Mi Empresa S.L."
+            />
+          </div>
+
+          {/* CIF */}
+          <div className="space-y-2">
+            <Label htmlFor="cif">CIF/NIF de la Empresa</Label>
+            <Input
+              id="cif"
+              value={cif}
+              onChange={(e) => setCif(e.target.value)}
+              placeholder="A12345678"
+              maxLength={20}
+            />
+            <p className="text-xs text-muted-foreground">
+              Obligatorio para informes oficiales de Inspección de Trabajo
+            </p>
+          </div>
+
+          {/* Logo Upload/URL */}
+          <div className="space-y-2">
+            <Label htmlFor="logo-url">Logo de la Empresa (URL)</Label>
+
+            {logoUrl && (
+              <div className="relative h-32 w-32 overflow-hidden rounded-lg border bg-muted mb-4">
+                <Image
+                  src={logoUrl || "/placeholder.svg"}
+                  alt="Logo de la empresa"
+                  fill
+                  className="object-contain p-2"
+                />
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <Input
+                id="logo-url"
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://ejemplo.com/logo.png"
+              />
+              {logoUrl && (
+                <Button type="button" variant="ghost" onClick={() => setLogoUrl("")}>
+                  Eliminar
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Pega la URL de tu logo desde cualquier servicio de hosting de imágenes como Imgur, Cloudinary, etc.
+            </p>
+          </div>
+
+          {/* Message */}
+          {message && (
+            <div
+              className={`rounded-lg p-3 text-sm ${
+                message.type === "success"
+                  ? "bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-400"
+                  : "bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-400"
+              }`}
+            >
+              {message.text}
+            </div>
+          )}
+
+          {/* Save Button */}
+          <Button onClick={handleSave} disabled={isSaving} className="w-full">
+            {isSaving ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Guardando...
+              </>
+            ) : (
+              "Guardar Cambios"
+            )}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserPlus className="h-5 w-5" />
+            Códigos de Invitación
+          </CardTitle>
+          <CardDescription>Genera códigos para que los empleados se unan a tu empresa</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Generate New Code */}
+          <div className="space-y-4 rounded-lg border p-4">
+            <h3 className="font-semibold">Generar Nuevo Código</h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="max-uses">Usos Máximos</Label>
+                <Input
+                  id="max-uses"
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={newCodeMaxUses}
+                  onChange={(e) => setNewCodeMaxUses(Number.parseInt(e.target.value))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="expiry-days">Días de Validez</Label>
+                <Input
+                  id="expiry-days"
+                  type="number"
+                  min="1"
+                  max="365"
+                  value={newCodeExpiryDays}
+                  onChange={(e) => setNewCodeExpiryDays(Number.parseInt(e.target.value))}
+                />
+              </div>
+            </div>
+            <Button onClick={generateInvitationCode} disabled={isGenerating} className="w-full">
+              {isGenerating ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Generando...
+                </>
+              ) : (
+                <>
+                  <UserPlus className="mr-2 h-4 w-4" />
+                  Generar Código
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* Invitation Codes Table */}
+          <div className="space-y-2">
+            <h3 className="font-semibold">Códigos Activos</h3>
+            {isLoadingCodes ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : invitationCodes.length === 0 ? (
+              <div className="rounded-lg border-2 border-dashed p-8 text-center">
+                <UserPlus className="mx-auto h-12 w-12 text-muted-foreground" />
+                <h3 className="mt-4 font-semibold">No hay códigos de invitación</h3>
+                <p className="mt-2 text-sm text-muted-foreground">Genera tu primer código para invitar empleados</p>
+              </div>
+            ) : (
+              <div className="rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Código</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead>Usos</TableHead>
+                      <TableHead>Expira</TableHead>
+                      <TableHead>Acciones</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {invitationCodes.map((code) => (
+                      <TableRow key={code.id}>
+                        <TableCell className="font-mono font-semibold">{code.code}</TableCell>
+                        <TableCell>
+                          {!code.is_active ? (
+                            <Badge variant="secondary">Inactivo</Badge>
+                          ) : isExpired(code.expires_at) ? (
+                            <Badge variant="destructive">Expirado</Badge>
+                          ) : code.uses_count >= code.max_uses ? (
+                            <Badge variant="secondary">Agotado</Badge>
+                          ) : (
+                            <Badge variant="default" className="bg-green-600">
+                              Activo
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {code.uses_count} / {code.max_uses}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{formatDate(code.expires_at)}</TableCell>
+                        <TableCell>
+                          <div className="flex gap-2">
+                            <Button variant="outline" size="sm" onClick={() => copyToClipboard(code.code)}>
+                              {copiedCode === code.code ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                            </Button>
+                            {code.is_active && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => deactivateCode(code.id)}
+                                className="text-destructive hover:bg-destructive/10"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

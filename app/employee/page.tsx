@@ -345,9 +345,8 @@ export default function EmployeePage() {
 
           <TabsContent value="clock" className="mt-4 sm:mt-6">
             <div className="flex flex-col gap-4 sm:gap-6">
-              $1
-              {user && <RotationCalendar companyId={selectedCompanyId} userId={user.id} />}
-              <ClockInOutCard
+                  {user && <RotationCalendar companyId={selectedCompanyId} userId={user.id} />}
+                   <ClockInOutCard
                 key={consentRefreshKey}
                 activeRecord={activeRecord}
                 userId={user.id}

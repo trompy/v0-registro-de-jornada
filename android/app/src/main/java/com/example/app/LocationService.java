@@ -59,6 +59,7 @@ public class LocationService extends Service implements LocationListener {
     private long lastClockActionTime = 0;
     private String lastReminderAction = "";
     private long lastReminderTime = 0;
+    private long lastPushPollAt = 0;
 
     @Override
     public void onCreate() {
@@ -996,6 +997,88 @@ JSONObject effOut = getEffectiveScheduleForToday();
         }
     }
 
+    /**
+     * Consulta mensajes pendientes en push_outbox y los muestra como notificación local.
+     * Alternativa a FCM/HMS para dispositivos sin Google Play Services (p.ej. Huawei P40):
+     * el trigger de la BD encola y este servicio (24/7 en primer plano) los entrega.
+     */
+    private void checkPendingPushes() {
+        long now = System.currentTimeMillis();
+        if (now - lastPushPollAt < 45_000L) return;
+        lastPushPollAt = now;
+
+        SharedPreferences prefs = getSharedPreferences("AutoClockSettings", MODE_PRIVATE);
+        String userId = prefs.getString("userId", "");
+        String supabaseUrl = prefs.getString("supabaseUrl", "");
+        String supabaseKey = prefs.getString("supabaseKey", "");
+        if (userId.isEmpty() || supabaseUrl.isEmpty() || supabaseKey.isEmpty()) return;
+
+        new Thread(() -> {
+            try {
+                URL url = new URL(supabaseUrl + "/rest/v1/rpc/get_my_pending_pushes");
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("apikey", supabaseKey);
+                conn.setRequestProperty("Authorization", "Bearer " + supabaseKey);
+                conn.setDoOutput(true);
+                JSONObject body = new JSONObject();
+                body.put("p_user_id", userId);
+                body.put("p_limit", 10);
+                OutputStream os = conn.getOutputStream();
+                os.write(body.toString().getBytes("UTF-8"));
+                os.flush();
+                os.close();
+
+                int responseCode = conn.getResponseCode();
+                if (responseCode != 200) {
+                    Log.w(TAG, "get_my_pending_pushes HTTP " + responseCode);
+                    return;
+                }
+
+                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = in.readLine()) != null) sb.append(line);
+                in.close();
+
+                JSONArray pending = new JSONArray(sb.toString());
+                if (pending.length() == 0) return;
+
+                JSONArray ids = new JSONArray();
+                for (int i = 0; i < pending.length(); i++) {
+                    JSONObject item = pending.getJSONObject(i);
+                    ids.put(item.getString("id"));
+                    showClockNotification(
+                            item.optString("title", "Aviso"),
+                            item.optString("body", ""), true);
+                    Log.d(TAG, "Push outbox mostrado: " + item.optString("title"));
+                }
+
+                // Marcar como entregados
+                HttpURLConnection conn2 = (HttpURLConnection) new URL(supabaseUrl + "/rest/v1/rpc/mark_push_delivered").openConnection();
+                conn2.setRequestMethod("POST");
+                conn2.setRequestProperty("Content-Type", "application/json");
+                conn2.setRequestProperty("apikey", supabaseKey);
+                conn2.setRequestProperty("Authorization", "Bearer " + supabaseKey);
+                conn2.setDoOutput(true);
+                JSONObject body2 = new JSONObject();
+                body2.put("p_ids", ids);
+                body2.put("p_user_id", userId);
+                OutputStream os2 = conn2.getOutputStream();
+                os2.write(body2.toString().getBytes("UTF-8"));
+                os2.flush();
+                os2.close();
+                int rc2 = conn2.getResponseCode();
+                if (rc2 != 200 && rc2 != 204) {
+                    Log.w(TAG, "mark_push_delivered HTTP " + rc2);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Error consultando push_outbox", e);
+            }
+        }, "PushPoll").start();
+    }
+
     private void showClockNotification(String title, String message, boolean vibrate) {
         try {
             Intent intent = new Intent(this, MainActivity.class);
@@ -1035,6 +1118,7 @@ JSONObject effOut = getEffectiveScheduleForToday();
                 if (lastKnownLocation != null) {
                     checkAutoClockInOut(lastKnownLocation.getLatitude(), lastKnownLocation.getLongitude());
                 }
+                checkPendingPushes();
                 autoClockHandler.postDelayed(this, 60000); // Verificar cada 60 segundos
             }
         };

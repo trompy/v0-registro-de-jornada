@@ -151,6 +151,9 @@ public class LocationService extends Service implements LocationListener {
         checkAutoClockInOut(latitude, longitude);
     }
 
+    // ===== Anti-rebote geocerca =====
+    private int outOfRangeCount = 0;
+    private long lastGeofenceOutAt = 0L;
     private void checkAutoClockInOut(double latitude, double longitude) {
         // Evitar procesamiento concurrente
         if (isProcessingClockAction) {
@@ -249,6 +252,10 @@ public class LocationService extends Service implements LocationListener {
 
     private void handleClockIn(JSONObject workCenter, double lat, double lon, String userId, String companyId, String supabaseUrl, String supabaseKey) {
         try {
+            if (System.currentTimeMillis() - lastGeofenceOutAt < 10 * 60 * 1000L) {
+                Log.d(TAG, "Cool-down anti-rebote: se omite re-entrada automatica");
+                return;
+            }
             String centerName = workCenter.getString("name");
             String centerId = workCenter.getString("id");
             
@@ -343,11 +350,24 @@ public class LocationService extends Service implements LocationListener {
                 float accuracy = lastKnownLocation != null ? lastKnownLocation.getAccuracy() : 0f;
                 int maxDistance = ownCenter.optInt("max_distance_meters", 100);
                 float effective = distance - accuracy;
-                if (effective > maxDistance + 50) {
-                    Log.d(TAG, String.format("Cierre por alejamiento: %.0fm (prec %.0fm, max %dm) en %s",
-                        distance, accuracy, maxDistance, ownCenter.optString("name")));
-                    updateClockOutRecord(recordId, lat, lon, supabaseUrl, supabaseKey);
-                    return;
+                if (accuracy > 25f) {
+                    // Precision mala: no suma ni mantiene el conteo (evita acumular lecturas viejas)
+                    outOfRangeCount = 0;
+                    Log.d(TAG, "Precision GPS > 25m: no se decide cierre por alejamiento");
+                } else if (effective > maxDistance + 50) {
+                    outOfRangeCount++;
+                    Log.d(TAG, "Fuera de radio " + outOfRangeCount + "/3 (dist " + Math.round(distance) + "m, prec " + Math.round(accuracy) + "m, max " + maxDistance + "m)");
+                    if (outOfRangeCount >= 3) {
+                        Log.d(TAG, "Cierre por alejamiento confirmado (3 lecturas) en " + ownCenter.optString("name"));
+                        Log.d(TAG, String.format("Cierre por alejamiento: %.0fm (prec %.0fm, max %dm) en %s",
+                            distance, accuracy, maxDistance, ownCenter.optString("name")));
+                        updateClockOutRecord(recordId, lat, lon, supabaseUrl, supabaseKey);
+                        outOfRangeCount = 0;
+                        lastGeofenceOutAt = System.currentTimeMillis();
+                        return;
+                    }
+                } else {
+                    outOfRangeCount = 0;
                 }
                 if (shouldClockOutByTime(activeRecord, ownCenter)) {
                     Log.d(TAG, "Fin de turno (horario efectivo), cerrando");
@@ -1007,6 +1027,7 @@ JSONObject effOut = getEffectiveScheduleForToday();
     }
 
     private void startAutoClockChecker() {
+        WatchdogReceiver.scheduleNext(this); // watchdog anti-kill
         autoClockHandler = new Handler(Looper.getMainLooper());
         autoClockRunnable = new Runnable() {
             @Override
@@ -1049,6 +1070,7 @@ JSONObject effOut = getEffectiveScheduleForToday();
         
         if (autoClockHandler != null && autoClockRunnable != null) {
             autoClockHandler.removeCallbacks(autoClockRunnable);
+        WatchdogReceiver.scheduleNext(this); // reprogramar aunque nos destruyan
         }
         
         // Detener actualizaciones de ubicación

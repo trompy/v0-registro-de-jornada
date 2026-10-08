@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { startBackgroundTracking } from "@/lib/background-tracking"
 import { requestNotificationPermission } from "@/lib/notification-utils"
 import { requestAllPermissions } from "@/lib/permissions"
+import { syncEffectiveScheduleToNative } from "@/lib/effective-schedule"
 
 interface BackgroundTrackingInitializerProps {
   userId: string
@@ -15,6 +16,11 @@ export function BackgroundTrackingInitializer({ userId, autoStart = true }: Back
 
   useEffect(() => {
     if (!userId || !autoStart) return
+
+    // Mantener fresco el caché semanal del horario efectivo en el servicio nativo
+    // (antes solo se sincronizaba desde EffectiveScheduleToday, que no se renderizaba)
+    syncEffectiveScheduleToNative(userId)
+
     const storageKey = `auto_clock_enabled_${userId}`
 
     if (typeof window !== "undefined") {

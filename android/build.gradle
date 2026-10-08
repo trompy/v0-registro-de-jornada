@@ -5,6 +5,8 @@ buildscript {
     repositories {
         google()
         mavenCentral()
+        // Repositorio del SDK de Huawei (HMS Push Kit)
+        maven { url 'https://developer.huawei.com/repo/' }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.7.2'
@@ -21,6 +23,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Repositorio del SDK de Huawei (HMS Push Kit)
+        maven { url 'https://developer.huawei.com/repo/' }
     }
     
     afterEvaluate { project ->

@@ -10,12 +10,14 @@ import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.example.app.LocationService;
 import com.example.app.LocationServicePlugin;
+import com.example.app.HuaweiPushPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
 
         registerPlugin(LocationServicePlugin.class);
+        registerPlugin(HuaweiPushPlugin.class);
 
         super.onCreate(savedInstanceState);
 

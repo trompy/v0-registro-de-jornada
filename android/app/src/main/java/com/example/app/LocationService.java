@@ -542,7 +542,7 @@ public class LocationService extends Service implements LocationListener {
             int now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
             for (int i = 0; i < segs.length(); i++) {
                 JSONObject s = segs.getJSONObject(i);
-                int start = timeToMinutes(s.optString("start", "")) - toleranceMinutes;
+                int start = Math.max(0, timeToMinutes(s.optString("start", "")) - toleranceMinutes);
                 int end = timeToMinutes(s.optString("end", ""));
                 if (start >= 0 && end > start && now >= start && now <= end) return true;
             }
@@ -767,11 +767,24 @@ private boolean isWithinSchedule(JSONObject workCenter) {
     private boolean shouldClockOutByTime(JSONObject activeRecord, JSONObject workCenter) {
 JSONObject effOut = getEffectiveScheduleForToday();
         if (effOut != null) {
-            // No cerrar por tiempo registros de dias anteriores
+            // No cerrar por tiempo registros de dias anteriores.
+            // clock_in_time llega en UTC: comparar su FECHA LOCAL con la de hoy
+            // (sin esto, los fichajes entre 00:00 y 02:00 locales nunca cierran por hora).
             String inTime = activeRecord.optString("clock_in_time", "");
-            String inDate = inTime.length() >= 10 ? inTime.substring(0, 10) : "";
             String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            if (inDate.length() == 10 && !inDate.equals(today)) return false;
+            if (inTime.length() >= 19) {
+                try {
+                    SimpleDateFormat utcFmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+                    utcFmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+                    Date inDate = utcFmt.parse(inTime.substring(0, 19));
+                    if (inDate != null) {
+                        String inLocalDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(inDate);
+                        if (!inLocalDate.equals(today)) return false;
+                    }
+                } catch (Exception pe) {
+                    Log.e(TAG, "Parse clock_in_time (salida)", pe);
+                }
+            }
             return effectiveShouldClockOutNow(effOut);
         }        try {
             SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());

@@ -54,7 +54,8 @@ public class LocationService extends Service implements LocationListener {
     
     private Handler autoClockHandler;
     private Runnable autoClockRunnable;
-    private boolean isProcessingClockAction = false;
+    private volatile boolean isProcessingClockAction = false;
+    private volatile long clockActionStartedAt = 0L;
     private String lastClockAction = "";
     private long lastClockActionTime = 0;
     private String lastReminderAction = "";
@@ -156,7 +157,12 @@ public class LocationService extends Service implements LocationListener {
     private int outOfRangeCount = 0;
     private long lastGeofenceOutAt = 0L;
     private void checkAutoClockInOut(double latitude, double longitude) {
-        // Evitar procesamiento concurrente
+        // Evitar procesamiento concurrente (red de seguridad: si lleva >3 min, se reinicia solo)
+        if (isProcessingClockAction && System.currentTimeMillis() - clockActionStartedAt > 3 * 60 * 1000L) {
+            Log.w(TAG, "Accion de fichaje bloqueada mas de 3 min: forzando reinicio del flag");
+            ALog.d(getFilesDir(), "RESET flag proceso (>3 min bloqueado)");
+            isProcessingClockAction = false;
+        }
         if (isProcessingClockAction) {
             Log.d(TAG, "Ya hay una acción de fichaje en proceso, saltando verificación");
             return;
@@ -176,15 +182,20 @@ public class LocationService extends Service implements LocationListener {
         
         boolean autoClockEnabled = prefs.getBoolean("autoClockEnabled", false);
 
+        ALog.d(getFilesDir(), String.format(Locale.US,
+                "CHECK lat=%.5f lon=%.5f auto=%s", latitude, longitude, autoClockEnabled));
+
         // Ejecutar en un hilo separado para no bloquear el hilo principal
         new Thread(() -> {
             try {
                 isProcessingClockAction = true;
+                clockActionStartedAt = System.currentTimeMillis();
                 
                 // 1. Obtener centros de trabajo activos
                 JSONArray workCenters = fetchWorkCenters(supabaseUrl, supabaseKey, companyId, userId);
                 if (workCenters == null || workCenters.length() == 0) {
                     Log.d(TAG, "No hay centros de trabajo disponibles");
+                    ALog.d(getFilesDir(), "FALLO centros_rpc=" + (workCenters == null ? "error" : "vacio"));
                     return;
                 }
                 
@@ -193,6 +204,9 @@ public class LocationService extends Service implements LocationListener {
                 
                 // 3. Verificar si hay un registro activo (sin clock_out)
                 JSONObject activeRecord = fetchActiveTimeRecord(supabaseUrl, supabaseKey, userId);
+
+                ALog.d(getFilesDir(), "NEAREST=" + (nearestCenter != null ? nearestCenter.optString("name") : "null")
+                        + " ACTIVE=" + (activeRecord != null ? "si" : "no"));
                 
                 if (autoClockEnabled) {
                     // 4. Decidir acción: fichar entrada, fichar salida, o nada
@@ -255,6 +269,7 @@ public class LocationService extends Service implements LocationListener {
         try {
             if (System.currentTimeMillis() - lastGeofenceOutAt < 10 * 60 * 1000L) {
                 Log.d(TAG, "Cool-down anti-rebote: se omite re-entrada automatica");
+                ALog.d(getFilesDir(), "GATE cooldown_reentrada (salida hace <10 min)");
                 return;
             }
             String centerName = workCenter.getString("name");
@@ -264,6 +279,7 @@ public class LocationService extends Service implements LocationListener {
             JSONObject effToday = getEffectiveScheduleForToday();
             if (effToday != null ? effectiveIsDayOff(effToday) : !isWorkingDay(workCenter)) {
                 Log.d(TAG, "No es día laborable en " + centerName);
+                ALog.d(getFilesDir(), "GATE no_laborable en " + centerName);
                 return;
             }
             
@@ -272,11 +288,13 @@ public class LocationService extends Service implements LocationListener {
                         ? !isWithinEffectiveSegments(effToday, CLOCK_IN_TOLERANCE_MINUTES)
                         : !isWithinScheduleWithTolerance(workCenter)) {
                 Log.d(TAG, "Fuera de horario en " + centerName);
+                ALog.d(getFilesDir(), "GATE fuera_de_horario en " + centerName);
                 return;
             }
             // Bloquear entrada en festivos y vacaciones
             if (isTodayHoliday(companyId, supabaseUrl, supabaseKey)) {
                 Log.d(TAG, "Hoy es festivo, rechazando entrada en " + centerName);
+                ALog.d(getFilesDir(), "GATE festivo");
                 if (shouldSendReminder("holiday_block_" + centerId)) {
                     showClockNotification("Hoy es Festivo", "Hoy no se ficha: dia festivo. Disfruta del dia libre.", true);
                 }
@@ -285,6 +303,7 @@ public class LocationService extends Service implements LocationListener {
 
             if (isOnVacationToday(userId, supabaseUrl, supabaseKey)) {
                 Log.d(TAG, "Empleado de vacaciones, rechazando entrada en " + centerName);
+                ALog.d(getFilesDir(), "GATE vacaciones");
                 if (shouldSendReminder("vacation_block")) {
                     showClockNotification("Estas de Vacaciones", "No se puede fichar durante tus vacaciones.", true);
                 }
@@ -295,6 +314,7 @@ public class LocationService extends Service implements LocationListener {
             if (lastClockAction.equals("clock_in_" + centerId) && 
                 (System.currentTimeMillis() - lastClockActionTime) < 300000) { // 5 minutos
                 Log.d(TAG, "Ya se fichó entrada recientemente en " + centerName);
+                ALog.d(getFilesDir(), "GATE duplicado_5min en " + centerName);
                 return;
             }
             
@@ -308,6 +328,9 @@ public class LocationService extends Service implements LocationListener {
                 showClockNotification("✅ Fichaje de Entrada Automático", 
                     "Has fichado entrada en " + centerName, true);
                 Log.d(TAG, "✅ Fichaje de entrada exitoso en " + centerName);
+                ALog.d(getFilesDir(), "CLOCK_IN OK en " + centerName);
+            } else {
+                ALog.d(getFilesDir(), "CLOCK_IN FALLIDO (rpc sin resultado) en " + centerName);
             }
             
         } catch (Exception e) {
@@ -355,9 +378,13 @@ public class LocationService extends Service implements LocationListener {
                     // Precision mala: no suma ni mantiene el conteo (evita acumular lecturas viejas)
                     outOfRangeCount = 0;
                     Log.d(TAG, "Precision GPS > 25m: no se decide cierre por alejamiento");
+                    ALog.d(getFilesDir(), String.format(Locale.US,
+                            "SALIDA sin decidir: precision %.0fm > 25m (dist %.0fm)", accuracy, distance));
                 } else if (effective > maxDistance + 50) {
                     outOfRangeCount++;
                     Log.d(TAG, "Fuera de radio " + outOfRangeCount + "/3 (dist " + Math.round(distance) + "m, prec " + Math.round(accuracy) + "m, max " + maxDistance + "m)");
+                    ALog.d(getFilesDir(), String.format(Locale.US,
+                            "SALIDA fuera_radio %d/3 dist=%.0fm prec=%.0fm max=%dm", outOfRangeCount, distance, accuracy, maxDistance));
                     if (outOfRangeCount >= 3) {
                         Log.d(TAG, "Cierre por alejamiento confirmado (3 lecturas) en " + ownCenter.optString("name"));
                         Log.d(TAG, String.format("Cierre por alejamiento: %.0fm (prec %.0fm, max %dm) en %s",
@@ -372,6 +399,7 @@ public class LocationService extends Service implements LocationListener {
                 }
                 if (shouldClockOutByTime(activeRecord, ownCenter)) {
                     Log.d(TAG, "Fin de turno (horario efectivo), cerrando");
+                    ALog.d(getFilesDir(), "CLOCK_OUT fin_de_turno automatico");
                     updateClockOutRecord(recordId, lat, lon, supabaseUrl, supabaseKey);
                     return;
                 }
@@ -773,6 +801,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
         try {
             URL url = new URL(supabaseUrl + "/rest/v1/rpc/auto_clock_work_centers");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("apikey", supabaseKey);
@@ -805,6 +835,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
         try {
             URL url = new URL(supabaseUrl + "/rest/v1/rpc/auto_clock_active_record");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("apikey", supabaseKey);
@@ -838,6 +870,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
         try {
             URL url = new URL(supabaseUrl + "/rest/v1/rpc/auto_clock_latest_record_today");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("apikey", supabaseKey);
@@ -929,6 +963,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
 
             URL url = new URL(supabaseUrl + "/rest/v1/rpc/auto_clock_clock_in");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("apikey", supabaseKey);
@@ -958,9 +994,11 @@ JSONObject effOut = getEffectiveScheduleForToday();
                 return !resp.isEmpty() && !resp.equals("null");
             }
             Log.e(TAG, "auto_clock_clock_in HTTP " + responseCode);
+            ALog.d(getFilesDir(), "RPC clock_in HTTP " + responseCode);
             return false;
         } catch (Exception e) {
             Log.e(TAG, "Error al crear registro de entrada (RPC)", e);
+            ALog.d(getFilesDir(), "RPC clock_in ERROR " + e);
             return false;
         }
     }
@@ -969,6 +1007,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
         try {
             URL url = new URL(supabaseUrl + "/rest/v1/rpc/auto_clock_clock_out");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("apikey", supabaseKey);
@@ -990,9 +1030,11 @@ JSONObject effOut = getEffectiveScheduleForToday();
                 return true;
             }
             Log.e(TAG, "auto_clock_clock_out HTTP " + responseCode);
+            ALog.d(getFilesDir(), "RPC clock_out HTTP " + responseCode);
             return false;
         } catch (Exception e) {
             Log.e(TAG, "Error al actualizar registro de salida (RPC)", e);
+            ALog.d(getFilesDir(), "RPC clock_out ERROR " + e);
             return false;
         }
     }
@@ -1017,6 +1059,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
             try {
                 URL url = new URL(supabaseUrl + "/rest/v1/rpc/get_my_pending_pushes");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(15000);
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("apikey", supabaseKey);
@@ -1057,6 +1101,8 @@ JSONObject effOut = getEffectiveScheduleForToday();
 
                 // Marcar como entregados
                 HttpURLConnection conn2 = (HttpURLConnection) new URL(supabaseUrl + "/rest/v1/rpc/mark_push_delivered").openConnection();
+                conn2.setConnectTimeout(10000);
+                conn2.setReadTimeout(15000);
                 conn2.setRequestMethod("POST");
                 conn2.setRequestProperty("Content-Type", "application/json");
                 conn2.setRequestProperty("apikey", supabaseKey);

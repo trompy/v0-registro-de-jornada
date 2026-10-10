@@ -6,7 +6,10 @@ const config: CapacitorConfig = {
   webDir: "out",
   plugins: {
     SplashScreen: {
-      launchShowDuration: 2000,
+      // La intro web oculta este splash cuando arranca; 3000 es la red de
+      // seguridad por si el JavaScript no llegara a cargar nunca.
+      launchShowDuration: 3000,
+      launchAutoHide: true,
       backgroundColor: "#ffffff",
       showSpinner: false,
     },

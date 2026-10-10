@@ -23,7 +23,24 @@ public class MainActivity extends BridgeActivity {
 
         registerPlugin(LocationServicePlugin.class);
 
+        // Permitir que la intro de arranque reproduzca su sonido sin necesidad
+        // de tocar antes la pantalla (autoplay) en el WebView de la app.
+        applyAutoplaySetting();
+        // El bridge puede crearse de forma asíncrona: reintentar en el próximo
+        // ciclo del hilo principal para no perder el ajuste.
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(this::applyAutoplaySetting);
+
         startLocationService();
+    }
+
+    private void applyAutoplaySetting() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+            }
+        } catch (Exception e) {
+            Log.w("MainActivity", "No se pudo permitir autoplay de audio", e);
+        }
     }
 
     private void startLocationService() {

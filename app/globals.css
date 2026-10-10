@@ -208,3 +208,218 @@
   border-radius: 9999px;
 }
 
+/* ===== Intro de arranque: el logo se monta solo (piezas que encajan) ===== */
+
+.logo-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  pointer-events: none;
+  /* Salida en CSS: si el JS fallara, el overlay desaparece igual (red de
+     seguridad a los 6 s). Con --go la salida cuenta desde la animacion. */
+  animation: logo-intro-out 0.45s ease 6s forwards;
+}
+
+.logo-intro--go {
+  animation: logo-intro-out 0.45s ease 2.7s forwards;
+}
+
+.logo-intro-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.logo-intro-mark {
+  position: relative;
+  width: 150px;
+  height: 150px;
+}
+
+.logo-intro-svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Las piezas esperan "pulsadas" hasta que el JS oculta el splash nativo
+   y lanza el sonido: asi ambas cosas arrancan en el mismo instante. */
+.logo-intro .logo-intro-mark,
+.logo-intro .logo-piece,
+.logo-intro .logo-intro-title,
+.logo-intro .logo-intro-shine::after {
+  animation-play-state: paused;
+}
+
+.logo-intro--go .logo-intro-mark,
+.logo-intro--go .logo-piece,
+.logo-intro--go .logo-intro-title,
+.logo-intro--go .logo-intro-shine::after {
+  animation-play-state: running;
+}
+
+.logo-piece {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation-duration: 0.72s;
+  animation-fill-mode: both;
+  animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+
+.logo-piece-bg {
+  animation-name: logo-piece-from-tl;
+  animation-delay: 0.1s;
+}
+
+.logo-piece-1 {
+  animation-name: logo-piece-from-tr;
+  animation-delay: 0.38s;
+}
+
+.logo-piece-2 {
+  animation-name: logo-piece-from-b;
+  animation-delay: 0.66s;
+}
+
+@keyframes logo-piece-from-tl {
+  0% {
+    opacity: 0;
+    transform: translate(-75px, -75px) rotate(-150deg) scale(0.35);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes logo-piece-from-tr {
+  0% {
+    opacity: 0;
+    transform: translate(85px, -70px) rotate(120deg) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes logo-piece-from-b {
+  0% {
+    opacity: 0;
+    transform: translate(-40px, 95px) rotate(-110deg) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+/* "Pop" del conjunto al encajar la ultima pieza */
+.logo-intro--go .logo-intro-mark {
+  animation: logo-intro-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 1.36s both;
+}
+
+@keyframes logo-intro-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.09);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Destello que recorre el logo montado */
+.logo-intro-shine {
+  position: absolute;
+  inset: 0;
+  border-radius: 31px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.logo-intro-shine::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  left: 0;
+  width: 45%;
+  height: 180%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.8) 50%, transparent 100%);
+  opacity: 0;
+  animation: logo-intro-shine 0.7s ease-out 1.5s both;
+}
+
+@keyframes logo-intro-shine {
+  0% {
+    opacity: 0;
+    transform: rotate(18deg) translateX(-190px);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(18deg) translateX(360px);
+  }
+}
+
+.logo-intro-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #0f172a;
+  opacity: 0;
+  animation: logo-intro-title 0.5s ease 1.55s both;
+}
+
+@keyframes logo-intro-title {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes logo-intro-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-intro .logo-intro-mark,
+  .logo-intro .logo-piece,
+  .logo-intro .logo-intro-title,
+  .logo-intro .logo-intro-shine::after {
+    animation-duration: 0.01s !important;
+    animation-delay: 0s !important;
+  }
+  .logo-intro {
+    animation: logo-intro-out 0.01s linear 0.8s forwards !important;
+  }
+  .logo-piece {
+    opacity: 1;
+  }
+}
+

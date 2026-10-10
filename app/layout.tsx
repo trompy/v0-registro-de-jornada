@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "sonner"
 import "./globals.css"
 import { ConditionalCompanyProvider } from "@/components/conditional-company-provider"
+import { LogoIntro } from "@/components/logo-intro"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
@@ -32,6 +33,7 @@ export default function RootLayout({
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
       </head>
       <body className={`font-sans antialiased`}>
+        <LogoIntro />
         <ConditionalCompanyProvider>{children}</ConditionalCompanyProvider>
         <Analytics />
         <Toaster richColors closeButton position="top-center" />

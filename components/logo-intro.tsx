@@ -1,21 +1,23 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { Righteous } from "next/font/google"
 import { Capacitor } from "@capacitor/core"
 import { SplashScreen } from "@capacitor/splash-screen"
 
-// Trazos del logo oficial (public/icon.svg), en modo claro: cuadrado negro + glifo blanco.
-const GLYPH_K =
-  "M101.141 53H136.632C151.023 53 162.689 64.6662 162.689 79.0573V112.904H148.112V79.0573C148.112 78.7105 148.098 78.3662 148.072 78.0251L112.581 112.898C112.701 112.902 112.821 112.904 112.941 112.904H148.112V126.672H112.941C98.5504 126.672 86.5638 114.891 86.5638 100.5V66.7434H101.141V100.5C101.141 101.15 101.191 101.792 101.289 102.422L137.56 66.7816C137.255 66.7563 136.945 66.7434 136.632 66.7434H101.141V53Z"
+// Letra "chula" para la firma By Trompy (se autoaloja en el build, funciona offline)
+const trompy = Righteous({ weight: "400", subsets: ["latin"], display: "swap" })
 
-const GLYPH_N =
-  "M65.2926 124.136L14 66.7372H34.6355L64.7495 100.436V66.7372H80.1365V118.47C80.1365 126.278 70.4953 129.958 65.2926 124.136Z"
+// Icono de la APK reconstruido con medicion exacta de pixeles (IoU 0.98):
+// dos barras paralelas a "\" de 142x28 y dos segmentos a "/" de 85x28 con
+// hueco de 28 en el centro. Lienzo del icono: 432x432. Azul medido: #62BCFF.
+const AZUL = "#62BCFF"
 
 /**
  * Sonido de montaje del logo, sintetizado con Web Audio (sin ficheros):
- *  - barrido de aire (whoosh) mientras las piezas vuelan
- *  - 3 "clics" suaves, uno por pieza al encajar
- *  - acorde final cuando el logo queda completo
+ *  - barrido de aire (whoosh) mientras vuelan las barras
+ *  - 4 "clics" suaves, uno por barra al encajar
+ *  - acorde final cuando el icono queda completo
  * Todo programado en la misma linea de tiempo que la animacion CSS.
  */
 function playAssembleSound() {
@@ -30,7 +32,7 @@ function playAssembleSound() {
     const t0 = ctx.currentTime + 0.03
 
     // 1) Whoosh: ruido blanco por un pasa-bandas que barre hacia arriba
-    const dur = 0.85
+    const dur = 1.05
     const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate)
     const data = buffer.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -39,12 +41,12 @@ function playAssembleSound() {
     const bp = ctx.createBiquadFilter()
     bp.type = "bandpass"
     bp.Q.value = 1.1
-    bp.frequency.setValueAtTime(240, t0)
-    bp.frequency.exponentialRampToValueAtTime(2600, t0 + 0.55)
-    bp.frequency.exponentialRampToValueAtTime(700, t0 + dur)
+    bp.frequency.setValueAtTime(220, t0)
+    bp.frequency.exponentialRampToValueAtTime(2400, t0 + 0.7)
+    bp.frequency.exponentialRampToValueAtTime(650, t0 + dur)
     const ng = ctx.createGain()
     ng.gain.setValueAtTime(0.0001, t0)
-    ng.gain.exponentialRampToValueAtTime(0.45, t0 + 0.18)
+    ng.gain.exponentialRampToValueAtTime(0.45, t0 + 0.25)
     ng.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
     src.connect(bp)
     bp.connect(ng)
@@ -52,16 +54,16 @@ function playAssembleSound() {
     src.start(t0)
     src.stop(t0 + dur)
 
-    // 2) Clics de encaje: uno por pieza (0.1+0.72, 0.38+0.72, 0.66+0.72)
-    ;[0.76, 1.04, 1.32].forEach((dt, i) => {
+    // 2) Clics de encaje: uno por barra (barras en t=1.1, 1.3, 1.5 y 1.7)
+    ;[1.06, 1.26, 1.46, 1.66].forEach((dt, i) => {
       const t = t0 + dt
       const osc = ctx.createOscillator()
       osc.type = "triangle"
-      osc.frequency.setValueAtTime(880 - i * 150, t)
+      osc.frequency.setValueAtTime(920 - i * 120, t)
       osc.frequency.exponentialRampToValueAtTime(320, t + 0.09)
       const g = ctx.createGain()
       g.gain.setValueAtTime(0.0001, t)
-      g.gain.exponentialRampToValueAtTime(0.22, t + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.2, t + 0.008)
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13)
       osc.connect(g)
       g.connect(master)
@@ -69,8 +71,8 @@ function playAssembleSound() {
       osc.stop(t + 0.15)
     })
 
-    // 3) Acorde final: el logo queda montado
-    const tCh = t0 + 1.5
+    // 3) Acorde final: el icono queda montado (t=1.85)
+    const tCh = t0 + 1.85
     ;[784, 1175, 1568].forEach((f, i) => {
       const osc = ctx.createOscillator()
       osc.type = "sine"
@@ -95,16 +97,16 @@ function playAssembleSound() {
     }
     setTimeout(() => {
       ctx.close().catch(() => {})
-    }, 3500)
+    }, 4200)
   } catch {
     // Sin audio: la animacion sigue funcionando en silencio
   }
 }
 
 /**
- * Intro de arranque: el logo se "monta" solo (las piezas vuelan y encajan)
- * con sonido, y se aparta dejando ver la app. La salida tambien esta en CSS,
- * por lo que si el JS fallara, el overlay desaparece igualmente.
+ * Intro de arranque: el icono de la APK (piezas azules) se "monta" solo,
+ * con sonido, y debajo aparecen la version y la firma. La salida tambien
+ * esta en CSS, por lo que si el JS fallara, el overlay desaparece igualmente.
  */
 export function LogoIntro() {
   const [go, setGo] = useState(false)
@@ -122,7 +124,7 @@ export function LogoIntro() {
     const tSound = window.setTimeout(() => {
       if (!reduced) playAssembleSound()
     }, 60)
-    const tEnd = window.setTimeout(() => setGone(true), 3400)
+    const tEnd = window.setTimeout(() => setGone(true), 3800)
 
     return () => {
       cancelAnimationFrame(t0)
@@ -137,16 +139,40 @@ export function LogoIntro() {
     <div id="logo-intro" className={`logo-intro${go ? " logo-intro--go" : ""}`} aria-hidden="true">
       <div className="logo-intro-stage">
         <div className="logo-intro-mark">
-          <svg className="logo-intro-svg" width="150" height="150" viewBox="0 0 180 180" fill="none">
-            <rect className="logo-piece logo-piece-bg" width="180" height="180" rx="37" fill="#000000" />
-            <g style={{ transform: "scale(95%)", transformOrigin: "center" }}>
-              <path className="logo-piece logo-piece-1" fill="#ffffff" d={GLYPH_K} />
-              <path className="logo-piece logo-piece-2" fill="#ffffff" d={GLYPH_N} />
+          <svg className="logo-intro-svg" width="160" height="160" viewBox="0 0 432 432" fill="none">
+            {/* Cuadrado blanco del icono */}
+            <g className="logo-piece logo-piece-sq">
+              <rect x="2.5" y="2.5" width="427" height="427" rx="72" fill="#ffffff" stroke="#dfe5ec" strokeWidth="5" />
+            </g>
+            {/* Barra paralela 1 (arriba-derecha) */}
+            <g className="logo-piece logo-piece-a">
+              <g transform="rotate(45 235 196)">
+                <rect x="164" y="182" width="142" height="28" fill={AZUL} />
+              </g>
+            </g>
+            {/* Barra paralela 2 (abajo-izquierda) */}
+            <g className="logo-piece logo-piece-b">
+              <g transform="rotate(45 195.4 235.6)">
+                <rect x="124.4" y="221.6" width="142" height="28" fill={AZUL} />
+              </g>
+            </g>
+            {/* Segmento cruzado superior */}
+            <g className="logo-piece logo-piece-c">
+              <g transform="rotate(-45 255.2 175.8)">
+                <rect x="212.7" y="161.8" width="85" height="28" fill={AZUL} />
+              </g>
+            </g>
+            {/* Segmento cruzado inferior */}
+            <g className="logo-piece logo-piece-d">
+              <g transform="rotate(-45 175.7 255.3)">
+                <rect x="133.2" y="241.3" width="85" height="28" fill={AZUL} />
+              </g>
             </g>
           </svg>
           <div className="logo-intro-shine" />
         </div>
-        <div className="logo-intro-title">Control de Jornada</div>
+        <div className="logo-intro-badge">v4.0</div>
+        <div className={`logo-intro-by ${trompy.className}`}>By Trompy</div>
       </div>
     </div>
   )

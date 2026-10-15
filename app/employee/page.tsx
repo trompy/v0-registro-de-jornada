@@ -23,6 +23,7 @@ import { AutoClockOutMonitor } from "@/components/auto-clock-out-monitor"
 import { ClockInReminder } from "@/components/clock-in-reminder"
 import { OnboardingPermissions } from "@/components/onboarding-permissions"
 import { WhatsAppReminderSettings } from "@/components/employee/whatsapp-reminder-settings"
+import { DniSettings } from "@/components/employee/dni-settings"
 import { WhatsAppReminderMonitor } from "@/components/whatsapp-reminder-monitor"
 import { FCMTokenManager } from "@/components/fcm-token-manager"
 import { FCMNativeInitializer } from "@/components/fcm-native-initializer"
@@ -419,6 +420,7 @@ export default function EmployeePage() {
           <TabsContent value="settings" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <div className="flex flex-col gap-4">
               {Capacitor.isNativePlatform() ? <FCMNativeInitializer mode="full" /> : <FCMTokenManager />}
+              <DniSettings userId={user.id} />
               <WhatsAppReminderSettings userId={user.id} />
             </div>
           </TabsContent>

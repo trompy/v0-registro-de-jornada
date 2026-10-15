@@ -38,6 +38,7 @@ interface Employee {
   full_name: string
   role: string
   created_at: string
+  dni_nie?: string | null
 }
 
 interface EmployeesTabProps {
@@ -115,6 +116,7 @@ export function EmployeesTab({ employees, onEmployeeCreated }: EmployeesTabProps
         .update({
           full_name: editingEmployee.full_name,
           role: editingEmployee.role,
+          dni_nie: (editingEmployee.dni_nie ?? "").trim().toUpperCase() || null,
         })
         .eq("id", editingEmployee.id)
 
@@ -307,6 +309,25 @@ export function EmployeesTab({ employees, onEmployeeCreated }: EmployeesTabProps
                         <div className="space-y-2">
                           <Label htmlFor="edit-email">Correo Electrónico</Label>
                           <Input id="edit-email" type="email" value={editingEmployee.email} disabled />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-dni">DNI/NIE (opcional)</Label>
+                          <Input
+                            id="edit-dni"
+                            type="text"
+                            placeholder="12345678Z"
+                            maxLength={9}
+                            value={editingEmployee.dni_nie || ""}
+                            onChange={(e) =>
+                              setEditingEmployee({
+                                ...editingEmployee,
+                                dni_nie: e.target.value.toUpperCase(),
+                              })
+                            }
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Aparecerá en las hojas de registro de jornada de este empleado.
+                          </p>
                         </div>
                         <div className="space-y-2">
                           <Label htmlFor="edit-role">Rol</Label>

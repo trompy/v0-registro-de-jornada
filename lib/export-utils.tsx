@@ -59,6 +59,21 @@ const formatHours = (hours: number | null) => {
   return `${h}h ${m}m`
 }
 
+// Total de horas en formato HH:MM (legalmente más claro que el decimal "8.85")
+const formatHoursAsHHMM = (hours: number | null | undefined): string => {
+  if (!hours || hours <= 0) return ""
+  const totalMinutes = Math.round(hours * 60)
+  const h = Math.floor(totalMinutes / 60)
+  const m = totalMinutes % 60
+  return `${h}:${String(m).padStart(2, "0")}`
+}
+
+// DNI con fallback: si no existe, se indica "Pendiente" en vez de imprimir "null"
+const safeDni = (dni: string | null | undefined): string => {
+  const v = (dni ?? "").toString().trim()
+  return v.length > 0 ? v.toUpperCase() : "Pendiente"
+}
+
 // Agrupar registros por día
 const groupRecordsByDay = (records: TimeRecord[]): DailyRecord[] => {
   const grouped = new Map<string, TimeRecord[]>()
@@ -257,8 +272,18 @@ export const exportToFormattedExcel = async (
       throw new Error("La librería XLSX no está cargada. Por favor recarga la página.")
     }
 
+    // Filtrar solo los registros del mes/año indicados.
+    // Sin este filtro, si el rango abarcaba 2 meses los días del mes 2
+    // colisionaban con los del mes 1 (se agrupaba solo por número de día).
+    const targetMonth = Number.parseInt(month, 10)
+    const targetYear = Number.parseInt(year, 10)
+    const monthRecords = records.filter((record) => {
+      const d = new Date(record.clock_in_time)
+      return d.getMonth() + 1 === targetMonth && d.getFullYear() === targetYear
+    })
+
     const recordsByDay = new Map<number, TimeRecord[]>()
-    records.forEach((record) => {
+    monthRecords.forEach((record) => {
       const date = new Date(record.clock_in_time)
       const day = date.getDate()
       if (!recordsByDay.has(day)) {
@@ -305,6 +330,7 @@ export const exportToFormattedExcel = async (
     ])
 
     // Filas 9-39: Días 1-31
+    let monthlyTotalHours = 0
     for (let day = 1; day <= 31; day++) {
       const dayRecords = recordsByDay.get(day) || []
 
@@ -317,7 +343,8 @@ export const exportToFormattedExcel = async (
         const afternoonOut = record.afternoon_clock_out_time ? formatTime(record.afternoon_clock_out_time) : ""
         const breakTime = record.break_minutes ? `${record.break_minutes}` : ""
         const totalHours = record.calculated_hours || record.total_hours || 0
-        const hoursFormatted = totalHours > 0 ? totalHours.toFixed(2) : ""
+        monthlyTotalHours += totalHours
+        const hoursFormatted = formatHoursAsHHMM(totalHours)
 
         data.push([
           day,
@@ -334,6 +361,38 @@ export const exportToFormattedExcel = async (
         data.push([day, "", "", "", "", "", "", "", ""])
       }
     }
+
+    // Fila de TOTAL mensual (obligatoria para el registro de jornada)
+    data.push(["", "TOTAL MES", "", "", "", "", "", formatHoursAsHHMM(monthlyTotalHours), ""])
+
+    // Firma del trabajador
+    data.push(["", "", "", "", "", "", "", "", ""])
+    data.push(["", "FIRMA DEL TRABAJADOR:", "", "", "", "", "", "", ""])
+
+    // Pie legal (art. 34.9 ET / RDL 8/2019): registro diario + conservación 4 años
+    data.push(["", "", "", "", "", "", "", "", ""])
+    data.push([
+      "",
+      "Registro de jornada conforme al art. 34.9 del Estatuto de los Trabajadores (RD-ley 8/2019).",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ])
+    data.push([
+      "",
+      "La empresa conservará este registro durante 4 años y lo mantendrá a disposición de los trabajadores y de la Inspección de Trabajo.",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ])
 
     const ws = XLSX.utils.aoa_to_sheet(data)
     const borderStyle = {
@@ -429,7 +488,7 @@ export const exportToPDF = async (
       doc.text(`EMPRESA: ${meta.companyName}`, 14, 26)
       doc.text(`CIF: ${meta.companyCif}`, 14, 32)
       doc.text(`TRABAJADOR: ${meta.employeeName}`, 14, 38)
-      doc.text(`DNI/NIE: ${meta.employeeDni}`, 14, 44)
+      doc.text(`DNI/NIE: ${safeDni(meta.employeeDni)}`, 14, 44)
       doc.text(`MES: ${monthLabel}`, 150, 38)
     }
 
@@ -455,7 +514,8 @@ export const exportToPDF = async (
         }
       })
 
-      const tableRows: Array<(string | number)> = []
+      const tableRows: Array<Array<string | number>> = []
+      let monthlyTotalHours = 0
       for (let day = 1; day <= daysInMonth; day += 1) {
         const record = recordsByDay.get(day)
         if (record) {
@@ -465,34 +525,45 @@ export const exportToPDF = async (
           const afternoonOut = record.afternoon_clock_out_time ? formatTime(record.afternoon_clock_out_time) : ""
           const breakMinutes = record.break_minutes ? String(record.break_minutes) : ""
           const hours = record.calculated_hours || record.total_hours || 0
+          monthlyTotalHours += hours
           tableRows.push([
-            day,
+            String(day),
             record.work_centers?.name || "",
             morningIn,
             morningOut,
             afternoonIn,
             afternoonOut,
             breakMinutes,
-            hours ? hours.toFixed(2) : "",
+            formatHoursAsHHMM(hours),
           ])
         } else {
-          tableRows.push([day, "", "", "", "", "", "", ""])
+          tableRows.push([String(day), "", "", "", "", "", "", ""])
         }
       }
 
       autoTable(doc, {
         startY: 54,
-        head: [["Día", "Centro", "Entrada M", "Salida M", "Entrada T", "Salida T", "Descanso", "Horas"]],
+        head: [["Día", "Centro", "Entrada M", "Salida M", "Entrada T", "Salida T", "Desc.", "Horas"]],
         body: tableRows,
+        foot: [["", "TOTAL MES", "", "", "", "", "", formatHoursAsHHMM(monthlyTotalHours)]],
         theme: "grid",
         headStyles: {
           fillColor: [0, 0, 0],
           textColor: [255, 255, 255],
-          fontSize: 8,
+          fontSize: 7,
           fontStyle: "bold",
+          cellPadding: 1.2,
+        },
+        footStyles: {
+          fillColor: [230, 230, 230],
+          textColor: [0, 0, 0],
+          fontSize: 7,
+          fontStyle: "bold",
+          cellPadding: 1.2,
         },
         bodyStyles: {
-          fontSize: 7,
+          fontSize: 6.5,
+          cellPadding: 1,
         },
         columnStyles: {
           0: { cellWidth: 10 },
@@ -504,8 +575,27 @@ export const exportToPDF = async (
           6: { cellWidth: 18 },
           7: { cellWidth: 16, halign: "right" },
         },
-        margin: { left: 14, right: 14 },
+        margin: { left: 14, right: 14, bottom: 20 },
       })
+
+      // Firma + pie legal bajo la tabla
+      const y = (doc as any).lastAutoTable?.finalY ?? 260
+      doc.setFontSize(9)
+      doc.text("FIRMA DEL TRABAJADOR:", 14, y + 12)
+      doc.line(70, y + 12, 140, y + 12)
+      doc.setFontSize(6.5)
+      doc.setTextColor(90, 90, 90)
+      doc.text(
+        "Registro de jornada conforme al art. 34.9 del Estatuto de los Trabajadores (RD-ley 8/2019).",
+        14,
+        y + 22,
+      )
+      doc.text(
+        "La empresa conservará este registro durante 4 años y lo mantendrá a disposición de los trabajadores y de la Inspección de Trabajo.",
+        14,
+        y + 27,
+      )
+      doc.setTextColor(0, 0, 0)
     })
 
     const filename = `registro_jornada_${new Date().toISOString().split("T")[0]}.pdf`

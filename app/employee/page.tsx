@@ -261,14 +261,38 @@ export default function EmployeePage() {
       {user && selectedCompanyId && <MissedClockInReminder userId={user.id} companyId={selectedCompanyId} />}
 
       {/* Header */}
-      <header className="border-b bg-gradient-to-r from-blue-600 to-cyan-500 shadow-lg">
-        <div className="container mx-auto flex h-20 sm:h-24 items-center justify-between px-3 sm:px-4">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-gradient-to-br from-[#2E9BFF] via-blue-600 to-[#1E6FD9] shadow-lg shadow-blue-500/25">
+        {/* Destello decorativo */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-24 -right-12 h-56 w-56 rounded-full bg-white/10 blur-3xl" />
+          <div className="absolute -bottom-20 left-[35%] h-40 w-40 rounded-full bg-white/10 blur-3xl" />
+        </div>
+        <div className="container relative mx-auto flex h-20 sm:h-24 items-center justify-between px-3 sm:px-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-              <Clock className="h-5 w-5 text-white" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white shadow-md shadow-blue-900/20">
+              {/* Logo de la APK: piezas azules */}
+              <svg width="22" height="22" viewBox="0 0 432 432" fill="none" aria-hidden="true">
+                <g transform="rotate(45 235 196)">
+                  <rect x="164" y="182" width="142" height="28" fill="#62BCFF" />
+                </g>
+                <g transform="rotate(45 195.4 235.6)">
+                  <rect x="124.4" y="221.6" width="142" height="28" fill="#62BCFF" />
+                </g>
+                <g transform="rotate(-45 255.2 175.8)">
+                  <rect x="212.7" y="161.8" width="85" height="28" fill="#62BCFF" />
+                </g>
+                <g transform="rotate(-45 175.7 255.3)">
+                  <rect x="133.2" y="241.3" width="85" height="28" fill="#62BCFF" />
+                </g>
+              </svg>
             </div>
             <div>
-              <h1 className="text-lg font-bold text-white">Control de Horas</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight text-white">Control de Horas</h1>
+                <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold text-white ring-1 ring-white/30">
+                  v4.0
+                </span>
+              </div>
               <p className="text-xs text-white/80">{profile.full_name}</p>
             </div>
           </div>
@@ -298,60 +322,61 @@ export default function EmployeePage() {
       {/* Main Content */}
       <main className="container mx-auto max-w-2xl px-3 py-6 sm:px-4 sm:py-8">
         <Tabs defaultValue="clock" className="w-full">
-          <TabsList className="grid w-full grid-cols-6 h-auto p-1 bg-gradient-to-r from-slate-900 to-slate-800 rounded-lg shadow-lg border border-slate-700">
+          <TabsList className="grid h-auto w-full grid-cols-6 gap-1.5 rounded-2xl bg-white/70 p-1.5 shadow-sm ring-1 ring-slate-200/80 backdrop-blur">
             <TabsTrigger
               value="clock"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <Clock className="h-5 w-5" />
+              <Clock className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Fichaje</span>
             </TabsTrigger>
             <TabsTrigger
               value="hours"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <BarChart3 className="h-5 w-5" />
+              <BarChart3 className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Horas</span>
             </TabsTrigger>
             <TabsTrigger
               value="corrections"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <FileEdit className="h-5 w-5" />
+              <FileEdit className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Correcciones</span>
             </TabsTrigger>
             <TabsTrigger
               value="vacation"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <Calendar className="h-5 w-5" />
+              <Calendar className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Vacaciones</span>
             </TabsTrigger>
             <TabsTrigger
               value="privacy"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <Shield className="h-5 w-5" />
+              <Shield className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Privacidad</span>
             </TabsTrigger>
             <TabsTrigger
               value="settings"
-              className="flex items-center justify-center gap-2 py-3 sm:py-3.5 text-sm sm:text-base text-slate-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/50 hover:bg-slate-700/50 transition-all duration-200"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 py-2.5 sm:py-3 text-[10px] sm:text-sm font-semibold text-slate-500 transition-all duration-200 hover:bg-white hover:text-slate-800 data-[state=active]:bg-gradient-to-b data-[state=active]:from-[#2E9BFF] data-[state=active]:to-[#1B84E8] data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-blue-500/35"
             >
-              <Settings className="h-5 w-5" />
+              <Settings className="size-4 sm:size-5" />
               <span className="hidden sm:inline">Ajustes</span>
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="clock" className="mt-4 sm:mt-6">
+          <TabsContent value="clock" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <div className="flex flex-col gap-4 sm:gap-6">
-                  {user && <RotationCalendar companyId={selectedCompanyId} userId={user.id} />}
                    <ClockInOutCard
                 key={consentRefreshKey}
                 activeRecord={activeRecord}
                 userId={user.id}
                 onClockChange={handleRefresh}
               />
+
+              {user && <RotationCalendar companyId={selectedCompanyId} userId={user.id} />}
 
               <AutoClockSettings userId={user.id} />
               {/* {user && profile && <NativeTrackingController userId={user.id} companyId={profile.company_id} />} */}
@@ -361,11 +386,11 @@ export default function EmployeePage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="hours" className="mt-4 sm:mt-6">
+          <TabsContent value="hours" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <HoursSummaryTab userId={user.id} companyId={selectedCompanyId} />
           </TabsContent>
 
-          <TabsContent value="corrections" className="mt-4 sm:mt-6">
+          <TabsContent value="corrections" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <div className="space-y-6">
               <CorrectionRequestForm
                 userId={user.id}
@@ -383,15 +408,15 @@ export default function EmployeePage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="vacation" className="mt-4 sm:mt-6">
+          <TabsContent value="vacation" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <VacationRequestsTab userId={user.id} profile={profile} />
           </TabsContent>
 
-          <TabsContent value="privacy" className="mt-4 sm:mt-6">
+          <TabsContent value="privacy" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <PrivacySection userId={user.id} companyId={selectedCompanyId} onConsentChange={handleConsentChange} />
           </TabsContent>
 
-          <TabsContent value="settings" className="mt-4 sm:mt-6">
+          <TabsContent value="settings" className="mt-4 animate-in fade-in-0 duration-300 sm:mt-6">
             <div className="flex flex-col gap-4">
               {Capacitor.isNativePlatform() ? <FCMNativeInitializer mode="full" /> : <FCMTokenManager />}
               <WhatsAppReminderSettings userId={user.id} />

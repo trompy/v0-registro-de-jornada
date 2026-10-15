@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { CalendarDays, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { getLocalDateStr } from "@/lib/effective-schedule"
 
 interface Props {
@@ -20,17 +21,21 @@ interface DayInfo {
   is_day_off: boolean
 }
 
-const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"]
-const MESES_CORTOS = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"]
-const DIAS_CORTOS = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"]
+interface Member {
+  user_id: string
+  full_name: string
+}
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+const DIAS_CORTOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 
 const POS_SOLID = [
-  "bg-blue-600 text-white",
-  "bg-violet-600 text-white",
-  "bg-emerald-600 text-white",
-  "bg-amber-500 text-white",
-  "bg-rose-600 text-white",
-  "bg-cyan-600 text-white",
+  "bg-blue-600 text-white shadow-blue-600/25",
+  "bg-violet-600 text-white shadow-violet-600/25",
+  "bg-emerald-600 text-white shadow-emerald-600/25",
+  "bg-amber-500 text-white shadow-amber-500/25",
+  "bg-rose-600 text-white shadow-rose-600/25",
+  "bg-cyan-600 text-white shadow-cyan-600/25",
 ]
 function posSolid(pos: number | null): string {
   if (!pos) return ""
@@ -45,28 +50,54 @@ function addDays(d: Date, n: number): Date {
   x.setDate(x.getDate() + n)
   return x
 }
+/** Lunes de la semana a la que pertenece la fecha */
+function lunesDe(d: Date): Date {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  const dow = x.getDay() === 0 ? 7 : x.getDay()
+  x.setDate(x.getDate() - (dow - 1))
+  return x
+}
+/** Número ISO de semana del año */
+function semanaISO(d: Date): number {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  const day = t.getUTCDay() || 7
+  t.setUTCDate(t.getUTCDate() + 4 - day)
+  const start = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
+  return Math.ceil(((t.getTime() - start.getTime()) / 86400000 + 1) / 7)
+}
+function iniciales(nombre: string): string {
+  const p = nombre.trim().split(/\s+/)
+  return (((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "?")
+}
+function nombreCorto(nombre: string): string {
+  const p = nombre.trim().split(/\s+/)
+  return p.length > 1 ? `${p[0]} ${p[1]}` : nombre
+}
 
+/**
+ * Rotación por SEMANAS: se ve una semana (7 días) y se navega con ←/→.
+ * Antes mostraba el mes entero y crecía demasiado.
+ */
 export function RotationCalendar({ companyId, userId }: Props) {
-  const supabase = createClient()
-  const [ym, setYm] = useState(() => {
-    const d = new Date()
-    return { y: d.getFullYear(), m: d.getMonth() }
-  })
-  const [loading, setLoading] = useState(true)
+  const [supabase] = useState(() => createClient())
+  const hoyLunes = useMemo(() => lunesDe(new Date()), [])
+
+  const [anchor, setAnchor] = useState<Date>(hoyLunes)
+  const [dir, setDir] = useState<1 | -1>(1)
+  const [members, setMembers] = useState<Member[]>([])
+  const [membersReady, setMembersReady] = useState(false)
   const [hasRotation, setHasRotation] = useState(true)
-  const [members, setMembers] = useState<{ user_id: string; full_name: string }[]>([])
   const [weekData, setWeekData] = useState<Record<string, Record<string, DayInfo>>>({})
   const [holidays, setHolidays] = useState<Record<string, string>>({})
-  const [expanded, setExpanded] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
 
   const todayStr = getLocalDateStr()
+  const esSemanaActual = fmtDay(anchor) === fmtDay(hoyLunes)
 
+  // 1) Rotación + miembros (solo al montar o cambiar de empresa/usuario)
   useEffect(() => {
     let cancelled = false
     async function load() {
-      setLoading(true)
-      setWeekData({})
-      setExpanded(null)
       try {
         const { data: rot } = await supabase
           .from("schedule_rotations")
@@ -75,7 +106,10 @@ export function RotationCalendar({ companyId, userId }: Props) {
           .eq("is_active", true)
           .limit(1)
         if (!rot || rot.length === 0) {
-          if (!cancelled) { setHasRotation(false); setLoading(false) }
+          if (!cancelled) {
+            setHasRotation(false)
+            setMembersReady(true)
+          }
           return
         }
 
@@ -89,336 +123,335 @@ export function RotationCalendar({ companyId, userId }: Props) {
           full_name: (m.profiles?.full_name ?? "—") as string,
         }))
         if (userId) list = list.filter((x) => x.user_id === userId)
-        if (!cancelled) setMembers(list)
-        if (list.length === 0) { if (!cancelled) setLoading(false); return }
-
-        const first = new Date(ym.y, ym.m, 1)
-        const last = new Date(ym.y, ym.m + 1, 0)
-        const start = new Date(first)
-        start.setDate(start.getDate() - (start.getDay() === 0 ? 6 : start.getDay() - 1))
-        const mondays: Date[] = []
-        for (let cur = new Date(start); cur <= last; cur = addDays(cur, 7)) {
-          mondays.push(new Date(cur))
+        if (!cancelled) {
+          setMembers(list)
+          setMembersReady(true)
         }
+      } catch (e) {
+        console.error("[v0] RotationCalendar:", e)
+        if (!cancelled) setMembersReady(true)
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, userId, supabase])
 
+  // 2) Datos de la semana visible (1 llamada por miembro)
+  useEffect(() => {
+    if (!membersReady || !hasRotation || members.length === 0) return
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      try {
         const results = await Promise.all(
-          list.flatMap((m) =>
-            mondays.map((mon) =>
-              supabase.rpc("get_effective_schedule_week", {
-                p_user_id: m.user_id,
-                p_start_date: fmtDay(mon),
-              }),
-            ),
+          members.map((m) =>
+            supabase.rpc("get_effective_schedule_week", {
+              p_user_id: m.user_id,
+              p_start_date: fmtDay(anchor),
+            }),
           ),
         )
 
         const acc: Record<string, Record<string, DayInfo>> = {}
-        list.forEach((m, i) => {
+        members.forEach((m, i) => {
           acc[m.user_id] = {}
-          results
-            .slice(i * mondays.length, i * mondays.length + mondays.length)
-            .forEach((r) => {
-              for (const row of (r.data ?? []) as any[]) {
-                acc[m.user_id][row.date] = {
-                  source: row.source,
-                  position: row.position,
-                  segments: row.segments ?? [],
-                  is_day_off: !!row.is_day_off,
-                }
-              }
-            })
+          for (const row of (results[i].data ?? []) as any[]) {
+            acc[m.user_id][row.date] = {
+              source: row.source,
+              position: row.position,
+              segments: row.segments ?? [],
+              is_day_off: !!row.is_day_off,
+            }
+          }
         })
 
         const { data: hols } = await supabase
           .from("holidays")
           .select("date, name")
           .eq("company_id", companyId)
-          .gte("date", fmtDay(start))
-          .lte("date", fmtDay(addDays(start, mondays.length * 7)))
+          .gte("date", fmtDay(anchor))
+          .lte("date", fmtDay(addDays(anchor, 6)))
         const hmap: Record<string, string> = {}
         for (const h of (hols ?? []) as any[]) hmap[h.date] = h.name
 
-        if (!cancelled) { setWeekData(acc); setHolidays(hmap); setLoading(false) }
+        if (!cancelled) {
+          setWeekData(acc)
+          setHolidays(hmap)
+        }
       } catch (e) {
-        console.error("[v0] RotationCalendar:", e)
+        console.error("[v0] RotationCalendar semana:", e)
+      } finally {
         if (!cancelled) setLoading(false)
       }
     }
     load()
-    return () => { cancelled = true }
-  }, [companyId, userId, ym.y, ym.m, supabase])
+    return () => {
+      cancelled = true
+    }
+  }, [membersReady, members, anchor, hasRotation, companyId, supabase])
 
-  if (loading) {
+  function nav(delta: 1 | -1) {
+    setDir(delta)
+    setAnchor((prev) => addDays(prev, delta * 7))
+  }
+
+  function irAHoy() {
+    if (esSemanaActual) return
+    const h = lunesDe(new Date())
+    setDir(h.getTime() > anchor.getTime() ? 1 : -1)
+    setAnchor(h)
+  }
+
+  if (!hasRotation) return null
+
+  if (!membersReady) {
     return (
-      <Card>
-        <CardContent className="py-6 text-center text-sm text-muted-foreground">
-          Cargando calendario...
-        </CardContent>
+      <Card className="gap-0 overflow-hidden py-0">
+        <div className="space-y-2 px-5 pt-5 pb-4">
+          <div className="h-4 w-28 animate-pulse rounded-md bg-muted" />
+          <div className="h-7 w-48 animate-pulse rounded-lg bg-muted" />
+        </div>
+        <div className="space-y-2 px-5 pb-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-12 animate-pulse rounded-xl bg-muted/70" style={{ animationDelay: `${i * 90}ms` }} />
+          ))}
+        </div>
       </Card>
     )
   }
-  if (!hasRotation) return null
+
   if (members.length === 0) {
     return userId ? null : (
-      <Card>
-        <CardContent className="py-6 text-center text-sm text-muted-foreground">
+      <Card className="gap-0 py-0">
+        <div className="px-5 py-6 text-center text-sm text-muted-foreground">
           Sin empleados en la rotación todavía.
-        </CardContent>
+        </div>
       </Card>
     )
   }
 
-  const first = new Date(ym.y, ym.m, 1)
-  const last = new Date(ym.y, ym.m + 1, 0)
-  const start = new Date(first)
-  start.setDate(start.getDate() - (start.getDay() === 0 ? 6 : start.getDay() - 1))
-  const mondays: Date[] = []
-  for (let cur = new Date(start); cur <= last; cur = addDays(cur, 7)) mondays.push(new Date(cur))
+  const lunes = anchor
+  const domingo = addDays(anchor, 6)
+  const rango =
+    lunes.getMonth() === domingo.getMonth()
+      ? `${lunes.getDate()} – ${domingo.getDate()} ${MESES_CORTOS[domingo.getMonth()]}`
+      : `${lunes.getDate()} ${MESES_CORTOS[lunes.getMonth()]} – ${domingo.getDate()} ${MESES_CORTOS[domingo.getMonth()]}`
 
-  const todayMonday = (() => {
-    const d = new Date()
-    return fmtDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() === 0 ? 6 : d.getDay() - 1)))
-  })()
-
-  function weekHolidays(mon: Date): string[] {
-    const out: string[] = []
-    for (let i = 0; i < 7; i++) {
-      const k = fmtDay(addDays(mon, i))
-      if (holidays[k]) out.push(holidays[k])
-    }
-    return out
-  }
-
-  function chipFor(m: { user_id: string }, mon: Date) {
-    const info = weekData[m.user_id]?.[fmtDay(mon)]
+  function celdaSemana(m: Member, d: Date) {
+    const info = weekData[m.user_id]?.[fmtDay(d)]
     if (!info || info.source === "center") {
-      return <span className="text-xs text-muted-foreground">–</span>
+      return <span className="text-sm text-muted-foreground">–</span>
     }
     if (info.is_day_off) {
       return (
-        <span className="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-bold bg-amber-100 text-amber-700">
+        <span className="inline-flex items-center rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700 shadow-sm">
           Libre
         </span>
       )
     }
     return (
-      <span
-        className={`inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-bold shadow-sm ${posSolid(info.position)}`}
-      >
-        Puesto {info.position}
-      </span>
-    )
-  }
-
-  /** Horario de UN día para un empleado (usado en el desglose expandido) */
-  function daySchedule(info?: DayInfo | null) {
-    if (!info || info.source === "center") {
-      return <span className="text-muted-foreground">–</span>
-    }
-    if (info.is_day_off || !info.segments || info.segments.length === 0) {
-      return <span className="text-amber-700 font-medium">Libre</span>
-    }
-    return (
-      <div className="space-y-0.5">
-        {info.segments.map((s, i) => (
-          <div key={i} className="whitespace-nowrap font-medium">
-            {s.start}–{s.end}
+      <div className="space-y-1">
+        <span
+          className={cn(
+            "inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold shadow-sm",
+            posSolid(info.position),
+          )}
+        >
+          Puesto {info.position}
+        </span>
+        {info.segments.length > 0 && (
+          <div className="space-y-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
+            {info.segments.map((s, i) => (
+              <div key={i}>
+                {s.start}–{s.end}
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     )
   }
 
+  const filas = Array.from({ length: 7 }, (_, i) => addDays(anchor, i))
+
   return (
-    <Card>
-      <CardContent className="p-4 space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <CalendarDays className="h-4 w-4 text-muted-foreground" />
-            {userId ? "Tu rotación" : "Rotación del equipo"} ·{" "}
-            <span className="capitalize">{MESES[ym.m]} {ym.y}</span>
+    <Card className="gap-0 overflow-hidden py-0">
+      {/* Cabecera: título + semana + navegación */}
+      <div className="flex flex-wrap items-start justify-between gap-3 bg-gradient-to-r from-blue-600/10 via-cyan-500/5 to-transparent px-5 pt-5 pb-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-muted-foreground">
+            <CalendarDays className="h-3.5 w-3.5 text-blue-600" />
+            {userId ? "Tu rotación" : "Rotación del equipo"}
           </div>
-          <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="h-8 w-8"
-              onClick={() => setYm(({ y, m }) => (m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }))}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" className="h-8 text-xs"
-              onClick={() => { const d = new Date(); setYm({ y: d.getFullYear(), m: d.getMonth() }) }}>
-              Hoy
-            </Button>
-            <Button variant="outline" size="icon" className="h-8 w-8"
-              onClick={() => setYm(({ y, m }) => (m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }))}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-xl font-black tracking-tight">{rango}</h3>
+            <span className="text-xs font-semibold text-muted-foreground">Semana {semanaISO(anchor)}</span>
+            {esSemanaActual && (
+              <Badge className="rounded-full border-0 bg-blue-600 px-2 py-0.5 text-[10px] font-black text-white shadow-md shadow-blue-600/30">
+                Esta semana
+              </Badge>
+            )}
           </div>
         </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-9 w-9 rounded-full"
+            onClick={() => nav(-1)}
+            aria-label="Semana anterior"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Button
+            variant={esSemanaActual ? "ghost" : "outline"}
+            size="sm"
+            className="h-9 rounded-full px-4 text-xs font-black"
+            onClick={irAHoy}
+            disabled={esSemanaActual}
+          >
+            Hoy
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-9 w-9 rounded-full"
+            onClick={() => nav(1)}
+            aria-label="Semana siguiente"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
 
-        {/* ===== Desktop: tabla semanal con desglose expandible ===== */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
+      {/* Tabla: 7 días de la semana × miembros */}
+      <div className="overflow-x-auto px-1 pb-1 sm:px-2">
+        <div
+          key={`${dir}|${fmtDay(anchor)}`}
+          className={cn(dir === 1 ? "semana-anim-next" : "semana-anim-prev")}
+        >
+          <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-b">
-                <th className="text-left py-2 px-2 text-xs font-medium text-muted-foreground w-44">
-                  Semana (pulsa para ver horarios)
+              <tr className="border-b bg-muted/50">
+                <th className="w-24 px-4 py-2.5 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground sm:w-28">
+                  Día
                 </th>
-                {members.map((m) => (
-                  <th key={m.user_id} className="text-left py-2 px-2 text-xs font-semibold">
-                    {m.full_name}
+                {members.map((m, i) => (
+                  <th
+                    key={m.user_id}
+                    className="min-w-[130px] border-l border-border/60 px-3 py-2.5 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "grid h-7 w-7 shrink-0 place-items-center rounded-full text-[10px] font-black shadow-sm",
+                          posSolid(i + 1),
+                        )}
+                      >
+                        {iniciales(m.full_name)}
+                      </span>
+                      <span className="truncate text-xs font-bold text-foreground">
+                        {nombreCorto(m.full_name)}
+                      </span>
+                    </div>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {mondays.map((mon) => {
-                const monStr = fmtDay(mon)
-                const sun = addDays(mon, 6)
-                const isCurrent = monStr === todayMonday
-                const hols = weekHolidays(mon)
-                const isOpen = expanded === monStr
+              {filas.map((d, i) => {
+                const ds = fmtDay(d)
+                const esHoy = ds === todayStr
+                const finde = i >= 5
+                const festivo = holidays[ds]
                 return (
-                  <>
-                    <tr key={monStr} className={`border-b ${isCurrent ? "bg-slate-50" : ""}`}>
-                      <td className="py-2.5 px-2 align-middle">
-                        <button
-                          onClick={() => setExpanded(isOpen ? null : monStr)}
-                          className="flex items-center gap-1.5 text-left hover:opacity-80"
-                        >
-                          <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                          <div>
-                            <div className="font-medium text-xs">
-                              {mon.getDate()} {MESES_CORTOS[mon.getMonth()]} – {sun.getDate()} {MESES_CORTOS[sun.getMonth()]}
-                            </div>
-                            {isCurrent && <Badge className="mt-0.5 text-[10px]">Esta semana</Badge>}
-                            {hols.length > 0 && (
-                              <div className="mt-0.5 flex items-center gap-1 text-[10px] text-red-600">
-                                <span className="h-1.5 w-1.5 rounded-full bg-red-500 inline-block" />
-                                {hols.join(", ")}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      </td>
-                      {members.map((m) => (
-                        <td key={m.user_id} className="py-2.5 px-2">
-                          {chipFor(m, mon)}
-                        </td>
-                      ))}
-                    </tr>
-                    {isOpen && (
-                      <tr key={monStr + "-exp"} className="border-b bg-slate-50/60">
-                        <td colSpan={1 + members.length} className="px-4 pb-4 pt-1">
-                          <div className="rounded-lg border bg-white p-3 overflow-x-auto">
-                            <table className="w-full text-xs border-collapse">
-                              <thead>
-                                <tr className="border-b">
-                                  <th className="text-left py-1 pr-3 text-[10px] font-medium text-muted-foreground w-16">Día</th>
-                                  {members.map((m) => (
-                                    <th key={m.user_id} className="text-left py-1 px-3 font-semibold">{m.full_name}</th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {Array.from({ length: 7 }, (_, i) => addDays(mon, i)).map((d, i) => {
-                                  const ds = fmtDay(d)
-                                  return (
-                                    <tr key={ds} className={`border-b last:border-0 ${ds === todayStr ? "bg-blue-50/60" : ""}`}>
-                                      <td className={`py-1.5 pr-3 font-medium ${holidays[ds] ? "text-red-600" : "text-muted-foreground"}`}>
-                                        {DIAS_CORTOS[i]} {d.getDate()}
-                                      </td>
-                                      {members.map((m) => (
-                                        <td key={m.user_id} className="py-1.5 px-3">
-                                          {daySchedule(weekData[m.user_id]?.[ds])}
-                                        </td>
-                                      ))}
-                                    </tr>
-                                  )
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </td>
-                      </tr>
+                  <tr
+                    key={ds}
+                    className={cn(
+                      "border-b transition-colors last:border-0",
+                      esHoy && "bg-blue-50/70",
+                      !esHoy && finde && "bg-muted/40",
+                      !esHoy && !finde && "hover:bg-muted/50",
                     )}
-                  </>
+                  >
+                    <td
+                      className={cn(
+                        "border-l-2 px-4 py-3 align-top",
+                        esHoy ? "border-l-blue-600" : "border-l-transparent",
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "text-xs font-black uppercase tracking-wide",
+                            esHoy ? "text-blue-700" : finde ? "text-muted-foreground" : "text-foreground",
+                          )}
+                        >
+                          {DIAS_CORTOS[i]}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-sm font-bold tabular-nums",
+                            esHoy ? "text-blue-700" : "text-muted-foreground",
+                          )}
+                        >
+                          {d.getDate()}
+                        </span>
+                        {esHoy && (
+                          <Badge className="ml-0.5 rounded-full border-0 bg-blue-600 px-1.5 py-0 text-[9px] font-black text-white">
+                            HOY
+                          </Badge>
+                        )}
+                      </div>
+                      {festivo && (
+                        <div className="mt-1 flex items-center gap-1 text-[10px] font-bold text-rose-600">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                          {festivo}
+                        </div>
+                      )}
+                    </td>
+                    {members.map((m) => (
+                      <td
+                        key={m.user_id}
+                        className="min-w-[130px] border-l border-border/60 px-3 py-3 align-top"
+                      >
+                        {loading ? (
+                          <div className="h-5 w-24 animate-pulse rounded-lg bg-muted" />
+                        ) : (
+                          celdaSemana(m, d)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
                 )
               })}
             </tbody>
           </table>
         </div>
+      </div>
 
-        {/* ===== Móvil: tarjetas por semana con desglose ===== */}
-        <div className="md:hidden space-y-2">
-          {mondays.map((mon) => {
-            const monStr = fmtDay(mon)
-            const sun = addDays(mon, 6)
-            const isCurrent = monStr === todayMonday
-            const hols = weekHolidays(mon)
-            const isOpen = expanded === monStr
-            return (
-              <div key={monStr} className={`rounded-lg border p-3 ${isCurrent ? "border-slate-300 bg-slate-50" : ""}`}>
-                <button
-                  onClick={() => setExpanded(isOpen ? null : monStr)}
-                  className="w-full flex items-center justify-between mb-2 text-left"
-                >
-                  <span className="text-xs font-medium">
-                    {mon.getDate()} {MESES_CORTOS[mon.getMonth()]} – {sun.getDate()} {MESES_CORTOS[sun.getMonth()]}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    {isCurrent && <Badge className="text-[10px]">Esta semana</Badge>}
-                    <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                  </span>
-                </button>
-                {hols.length > 0 && (
-                  <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2">
-                    <span className="h-1.5 w-1.5 rounded-full bg-red-500 inline-block" />
-                    {hols.join(", ")}
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  {members.map((m) => (
-                    <div key={m.user_id} className="flex items-center justify-between gap-2">
-                      <span className="text-xs truncate">{m.full_name}</span>
-                      {chipFor(m, mon)}
-                    </div>
-                  ))}
-                </div>
-                {isOpen && (
-                  <div className="mt-2 space-y-2 border-t pt-2">
-                    {Array.from({ length: 7 }, (_, i) => addDays(mon, i)).map((d, i) => {
-                      const ds = fmtDay(d)
-                      return (
-                        <div key={ds} className={ds === todayStr ? "bg-blue-50/60 rounded px-1.5 py-1" : ""}>
-                          <div className={`text-[10px] font-semibold ${holidays[ds] ? "text-red-600" : "text-muted-foreground"}`}>
-                            {DIAS_CORTOS[i]} {d.getDate()}
-                          </div>
-                          {members.map((m) => (
-                            <div key={m.user_id} className="flex items-center justify-between gap-2 text-xs">
-                              <span className="truncate text-muted-foreground">{m.full_name}</span>
-                              <div className="text-right">{daySchedule(weekData[m.user_id]?.[ds])}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap text-[10px] text-muted-foreground">
-          {members.map((_, i) => (
-            <span key={i} className={`px-2 py-0.5 rounded text-[10px] font-bold ${posSolid(i + 1)}`}>
-              Puesto {i + 1}
-            </span>
-          ))}
-          <span className="text-amber-700 font-medium">■ Libre</span>
-          <span className="text-red-600">● Festivo</span>
-          <span>Pulsa una semana para ver el horario de cada día</span>
-        </div>
-      </CardContent>
+      {/* Leyenda */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/60 bg-muted/30 px-5 py-3 text-[10px] text-muted-foreground">
+        <span
+          className={cn(
+            "rounded-md px-2 py-0.5 text-[10px] font-black shadow-sm",
+            POS_SOLID[0],
+          )}
+        >
+          Puesto N
+        </span>
+        <span className="flex items-center gap-1 font-bold text-amber-700">
+          <span className="h-2 w-2 rounded-full bg-amber-400" />
+          Libre
+        </span>
+        <span className="flex items-center gap-1 font-bold text-rose-600">
+          <span className="h-2 w-2 rounded-full bg-rose-500" />
+          Festivo
+        </span>
+        <span className="ml-auto hidden font-semibold sm:block">← → para cambiar de semana</span>
+      </div>
     </Card>
   )
 }

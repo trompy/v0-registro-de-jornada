@@ -150,7 +150,9 @@
   /* Estilos para mejorar visualización en móvil */
   html,
   body {
-    overflow-x: hidden;
+    /* clip (no hidden) evita el scroll horizontal SIN crear un contenedor
+       de scroll que rompería position: sticky de los headers */
+    overflow-x: clip;
     width: 100%;
     position: relative;
   }

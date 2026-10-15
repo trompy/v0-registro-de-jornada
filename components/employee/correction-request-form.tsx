@@ -19,6 +19,17 @@ interface CorrectionRequestFormProps {
   onSuccess?: () => void
 }
 
+/** Fecha local "YYYY-MM-DD" (la de UTC se desvía entre 00:00 y 02:00 en España). */
+function localISODate(d = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** Combina fecha+hora como hora LOCAL del dispositivo y devuelve ISO (respeta el horario de verano/invierno). */
+function localToISO(date: string, time: string) {
+  return new Date(`${date}T${time}:00`).toISOString()
+}
+
 export function CorrectionRequestForm({ userId, companyId, onSuccess }: CorrectionRequestFormProps) {
   const supabase = createClient()
   const [loading, setLoading] = useState(false)
@@ -35,7 +46,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
       | "missing_clock_out"
       | "wrong_time"
       | "missing_entire_record",
-    requested_date: new Date().toISOString().split("T")[0],
+    requested_date: localISODate(),
     requested_clock_in_time: "",
     requested_clock_out_time: "",
     requested_afternoon_in_time: "",
@@ -77,8 +88,8 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
         return
       }
 
-      const startOfDay = `${formData.requested_date}T00:00:00+01:00`
-      const endOfDay = `${formData.requested_date}T23:59:59+01:00`
+      const startOfDay = new Date(`${formData.requested_date}T00:00:00`).toISOString()
+      const endOfDay = new Date(`${formData.requested_date}T23:59:59`).toISOString()
 
       const { data } = await supabase
         .from("time_records")
@@ -170,21 +181,21 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
       }
 
       const requested_clock_in_time = formData.requested_clock_in_time
-        ? `${formData.requested_date}T${formData.requested_clock_in_time}:00+01:00`
+        ? localToISO(formData.requested_date, formData.requested_clock_in_time)
         : null
 
       const requested_clock_out_time = formData.requested_clock_out_time
-        ? `${formData.requested_date}T${formData.requested_clock_out_time}:00+01:00`
+        ? localToISO(formData.requested_date, formData.requested_clock_out_time)
         : null
 
       const requested_afternoon_in_time =
         isSplitShift && formData.requested_afternoon_in_time
-          ? `${formData.requested_date}T${formData.requested_afternoon_in_time}:00+01:00`
+          ? localToISO(formData.requested_date, formData.requested_afternoon_in_time)
           : null
 
       const requested_afternoon_out_time =
         isSplitShift && formData.requested_afternoon_out_time
-          ? `${formData.requested_date}T${formData.requested_afternoon_out_time}:00+01:00`
+          ? localToISO(formData.requested_date, formData.requested_afternoon_out_time)
           : null
 
       const { error: insertError } = await supabase.from("time_record_correction_requests").insert({
@@ -210,7 +221,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
 
       setFormData({
         correction_type: "missing_entire_record",
-        requested_date: new Date().toISOString().split("T")[0],
+        requested_date: localISODate(),
         requested_clock_in_time: "",
         requested_clock_out_time: "",
         requested_afternoon_in_time: "",
@@ -287,7 +298,7 @@ export function CorrectionRequestForm({ userId, companyId, onSuccess }: Correcti
             type="date"
             value={formData.requested_date}
             onChange={(e) => setFormData({ ...formData, requested_date: e.target.value })}
-            max={new Date().toISOString().split("T")[0]}
+            max={localISODate()}
             required
           />
         </div>

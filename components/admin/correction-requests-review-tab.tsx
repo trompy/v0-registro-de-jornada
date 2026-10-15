@@ -79,7 +79,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
       const workCentersMap = new Map(workCentersData?.map((wc) => [wc.id, wc]) || [])
 
       // Fetch original time records
-      const timeRecordIds = requestsData?.map((r) => r.original_time_record_id).filter(Boolean)
+      const timeRecordIds = requestsData?.map((r) => r.time_record_id).filter(Boolean)
       const { data: timeRecordsData } = await supabase
         .from("time_records")
         .select("id, clock_in_time, created_at")
@@ -93,7 +93,7 @@ export function CorrectionRequestsReviewTab({ companyId, adminId }: CorrectionRe
         employee: profilesMap.get(request.user_id),
         reviewer: request.reviewed_by ? profilesMap.get(request.reviewed_by) : null,
         work_center: request.requested_work_center_id ? workCentersMap.get(request.requested_work_center_id) : null,
-        time_records: request.original_time_record_id ? timeRecordsMap.get(request.original_time_record_id) : null,
+        time_records: request.time_record_id ? timeRecordsMap.get(request.time_record_id) : null,
       }))
 
       setRequests(enrichedRequests || [])

@@ -156,6 +156,12 @@ public class LocationService extends Service implements LocationListener {
     // ===== Anti-rebote geocerca =====
     private int outOfRangeCount = 0;
     private long lastGeofenceOutAt = 0L;
+    // Ultima lectura fuera de rango: si la siguiente es exactamente igual, es el
+    // mismo fix cacheado re-alimentado (punto congelado ~202m del centro) y no cuenta.
+    private double lastOutOfRangeLat = Double.NaN;
+    private double lastOutOfRangeLon = Double.NaN;
+    // Throttle para pedir un fix fresco cuando el ultimo esta congelado.
+    private long lastFreshFixRequestAt = 0L;
     private void checkAutoClockInOut(double latitude, double longitude) {
         // Evitar procesamiento concurrente (red de seguridad: si lleva >3 min, se reinicia solo)
         if (isProcessingClockAction && System.currentTimeMillis() - clockActionStartedAt > 3 * 60 * 1000L) {
@@ -207,7 +213,49 @@ public class LocationService extends Service implements LocationListener {
 
                 ALog.d(getFilesDir(), "NEAREST=" + (nearestCenter != null ? nearestCenter.optString("name") : "null")
                         + " ACTIVE=" + (activeRecord != null ? "si" : "no"));
-                
+
+                // Fix congelado: cerca de un centro pero el ultimo fix es viejo (el
+                // proveedor re-alimenta la misma coordenada y no se avanza) -> pedir
+                // uno fresco. Cubre "llegue al centro pero no ficha por ubicacion vieja".
+                if (autoClockEnabled && nearestCenter == null && lastKnownLocation != null) {
+                    long fixAgeMs = System.currentTimeMillis() - lastKnownLocation.getTime();
+                    if (fixAgeMs > 120_000L
+                            && System.currentTimeMillis() - lastFreshFixRequestAt > 5 * 60 * 1000L) {
+                        float minDist = Float.MAX_VALUE;
+                        JSONObject closest = null;
+                        for (int i = 0; i < workCenters.length(); i++) {
+                            JSONObject wc = workCenters.getJSONObject(i);
+                            float[] r = new float[1];
+                            Location.distanceBetween(latitude, longitude,
+                                    wc.getDouble("latitude"), wc.getDouble("longitude"), r);
+                            if (r[0] < minDist) {
+                                minDist = r[0];
+                                closest = wc;
+                            }
+                        }
+                        if (closest != null && minDist < 600f && isWorkingDay(closest)) {
+                            JSONObject eff = getEffectiveScheduleForToday();
+                            boolean inWindow = eff != null
+                                    ? isWithinEffectiveSegments(eff, CLOCK_IN_TOLERANCE_MINUTES)
+                                    : isWithinScheduleWithTolerance(closest);
+                            if (inWindow) {
+                                lastFreshFixRequestAt = System.currentTimeMillis();
+                                try {
+                                    locationManager.requestSingleUpdate(LocationManager.GPS_PROVIDER,
+                                            LocationService.this, Looper.getMainLooper());
+                                    locationManager.requestSingleUpdate(LocationManager.NETWORK_PROVIDER,
+                                            LocationService.this, Looper.getMainLooper());
+                                } catch (Exception e) {
+                                    Log.w(TAG, "requestSingleUpdate fallo", e);
+                                }
+                                ALog.d(getFilesDir(), String.format(Locale.US,
+                                        "FIX fresco solicitado age=%ds dist=%.0fm a %s",
+                                        fixAgeMs / 1000, minDist, closest.optString("name")));
+                            }
+                        }
+                    }
+                }
+
                 if (autoClockEnabled) {
                     // 4. Decidir acción: fichar entrada, fichar salida, o nada
                     if (activeRecord != null) {
@@ -309,7 +357,19 @@ public class LocationService extends Service implements LocationListener {
                 }
                 return;
             }
-            
+
+            // Turno partido: si la tarde de HOY ya esta fichada, no reintentar la entrada.
+            // Evita la notificacion falsa "Has fichado entrada" cuando el RPC devuelve
+            // el registro existente sin crear nada nuevo (11 veces el 2026-12-17).
+            if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 14) {
+                JSONObject latest = fetchLatestTimeRecordToday(supabaseUrl, supabaseKey, userId, companyId);
+                if (latest != null && !latest.isNull("afternoon_clock_in_time")) {
+                    Log.d(TAG, "Tarde ya fichada hoy, omitiendo reentrada en " + centerName);
+                    ALog.d(getFilesDir(), "GATE tarde_ya_fichada en " + centerName);
+                    return;
+                }
+            }
+
             // Evitar fichar múltiples veces en poco tiempo
             if (lastClockAction.equals("clock_in_" + centerId) && 
                 (System.currentTimeMillis() - lastClockActionTime) < 300000) { // 5 minutos
@@ -344,7 +404,12 @@ public class LocationService extends Service implements LocationListener {
             String workCenterId = activeRecord.optString("work_center_id", "");
 
             // 1) Proteccion: nunca cerrar automaticamente en los primeros 10 min tras la entrada
+            // Turno partido: si la tarde esta abierta, la SESION actual empezo en
+            // afternoon_clock_in_time (no en la manana de hace horas)
             String inTime = activeRecord.optString("clock_in_time", "");
+            if (!activeRecord.isNull("afternoon_clock_in_time") && activeRecord.isNull("afternoon_clock_out_time")) {
+                inTime = activeRecord.optString("afternoon_clock_in_time", inTime);
+            }
             if (inTime.length() >= 19) {
                 try {
                     SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
@@ -372,30 +437,58 @@ public class LocationService extends Service implements LocationListener {
                 Location.distanceBetween(lat, lon, ownCenter.getDouble("latitude"), ownCenter.getDouble("longitude"), res);
                 float distance = res[0];
                 float accuracy = lastKnownLocation != null ? lastKnownLocation.getAccuracy() : 0f;
+                long fixAgeMs = lastKnownLocation != null
+                        ? System.currentTimeMillis() - lastKnownLocation.getTime() : Long.MAX_VALUE;
                 int maxDistance = ownCenter.optInt("max_distance_meters", 100);
                 float effective = distance - accuracy;
                 if (accuracy > 25f) {
                     // Precision mala: no suma ni mantiene el conteo (evita acumular lecturas viejas)
                     outOfRangeCount = 0;
+                    lastOutOfRangeLat = Double.NaN;
+                    lastOutOfRangeLon = Double.NaN;
                     Log.d(TAG, "Precision GPS > 25m: no se decide cierre por alejamiento");
                     ALog.d(getFilesDir(), String.format(Locale.US,
                             "SALIDA sin decidir: precision %.0fm > 25m (dist %.0fm)", accuracy, distance));
-                } else if (effective > maxDistance + 50) {
-                    outOfRangeCount++;
-                    Log.d(TAG, "Fuera de radio " + outOfRangeCount + "/3 (dist " + Math.round(distance) + "m, prec " + Math.round(accuracy) + "m, max " + maxDistance + "m)");
+                } else if (fixAgeMs > 120_000L) {
+                    // Fix congelado/viejo (ultimo conocido re-alimentado en cada tick):
+                    // decidir solo con ubicaciones frescas evita cierres fantasma
+                    outOfRangeCount = 0;
+                    lastOutOfRangeLat = Double.NaN;
+                    lastOutOfRangeLon = Double.NaN;
+                    Log.d(TAG, "Fix de ubicacion viejo (" + (fixAgeMs / 1000) + "s): no se decide cierre por alejamiento");
                     ALog.d(getFilesDir(), String.format(Locale.US,
-                            "SALIDA fuera_radio %d/3 dist=%.0fm prec=%.0fm max=%dm", outOfRangeCount, distance, accuracy, maxDistance));
-                    if (outOfRangeCount >= 3) {
-                        Log.d(TAG, "Cierre por alejamiento confirmado (3 lecturas) en " + ownCenter.optString("name"));
-                        Log.d(TAG, String.format("Cierre por alejamiento: %.0fm (prec %.0fm, max %dm) en %s",
-                            distance, accuracy, maxDistance, ownCenter.optString("name")));
-                        updateClockOutRecord(recordId, lat, lon, supabaseUrl, supabaseKey);
-                        outOfRangeCount = 0;
-                        lastGeofenceOutAt = System.currentTimeMillis();
-                        return;
+                            "SALIDA sin decidir: fix_viejo age=%ds (dist %.0fm)", fixAgeMs / 1000, distance));
+                } else if (effective > maxDistance + 50) {
+                    if (!Double.isNaN(lastOutOfRangeLat)
+                            && Math.abs(lastOutOfRangeLat - lat) < 1e-5
+                            && Math.abs(lastOutOfRangeLon - lon) < 1e-5) {
+                        // Mismo punto exacto que la lectura fuera de rango anterior:
+                        // es el mismo fix cacheado re-alimentado, no cuenta
+                        ALog.d(getFilesDir(), String.format(Locale.US,
+                                "SALIDA sin decidir: fix_repetido (dist %.0fm)", distance));
+                    } else {
+                        outOfRangeCount++;
+                        lastOutOfRangeLat = lat;
+                        lastOutOfRangeLon = lon;
+                        Log.d(TAG, "Fuera de radio " + outOfRangeCount + "/3 (dist " + Math.round(distance) + "m, prec " + Math.round(accuracy) + "m, max " + maxDistance + "m)");
+                        ALog.d(getFilesDir(), String.format(Locale.US,
+                                "SALIDA fuera_radio %d/3 dist=%.0fm prec=%.0fm max=%dm", outOfRangeCount, distance, accuracy, maxDistance));
+                        if (outOfRangeCount >= 3) {
+                            Log.d(TAG, "Cierre por alejamiento confirmado (3 lecturas) en " + ownCenter.optString("name"));
+                            Log.d(TAG, String.format("Cierre por alejamiento: %.0fm (prec %.0fm, max %dm) en %s",
+                                distance, accuracy, maxDistance, ownCenter.optString("name")));
+                            updateClockOutRecord(recordId, lat, lon, supabaseUrl, supabaseKey);
+                            outOfRangeCount = 0;
+                            lastOutOfRangeLat = Double.NaN;
+                            lastOutOfRangeLon = Double.NaN;
+                            lastGeofenceOutAt = System.currentTimeMillis();
+                            return;
+                        }
                     }
                 } else {
                     outOfRangeCount = 0;
+                    lastOutOfRangeLat = Double.NaN;
+                    lastOutOfRangeLon = Double.NaN;
                 }
                 if (shouldClockOutByTime(activeRecord, ownCenter)) {
                     Log.d(TAG, "Fin de turno (horario efectivo), cerrando");

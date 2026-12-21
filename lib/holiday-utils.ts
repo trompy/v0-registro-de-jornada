@@ -1,9 +1,23 @@
 import { createClient } from "./supabase/client"
 
+export type HolidayType = "national" | "regional" | "local" | "convenio"
+
 export interface TodayHoliday {
   date: string
   name: string
-  type: "national" | "regional" | "local"
+  type: HolidayType
+}
+
+const HOLIDAY_TYPE_LABELS: Record<HolidayType, string> = {
+  national: "nacional",
+  regional: "regional",
+  local: "local",
+  convenio: "de convenio",
+}
+
+/** Etiqueta legible del tipo de festivo (para mensajes de fichaje y notificaciones). */
+export function holidayTypeLabel(type: string): string {
+  return HOLIDAY_TYPE_LABELS[type as HolidayType] ?? type
 }
 
 // "YYYY-MM-DD" local (sin desfase UTC)

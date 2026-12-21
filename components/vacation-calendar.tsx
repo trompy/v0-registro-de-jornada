@@ -6,6 +6,7 @@ import { DayPicker } from "react-day-picker"
 import { es } from "date-fns/locale"
 import "react-day-picker/style.css"
 import { createClient } from "@/lib/supabase/client"
+import { holidayTypeLabel, type HolidayType } from "@/lib/holiday-utils"
 
 interface VacationRequest {
   id: string
@@ -17,7 +18,7 @@ interface VacationRequest {
 interface Holiday {
   date: string
   name: string
-  type: "national" | "regional" | "local"
+  type: HolidayType
 }
 
 interface VacationCalendarProps {
@@ -133,7 +134,7 @@ export function VacationCalendar({
   const holidayNames = useMemo(() => {
     const map = new Map<string, string>()
     holidays.forEach((h) => {
-      const label = h.type === "national" ? "nacional" : h.type === "regional" ? "regional" : "local"
+      const label = holidayTypeLabel(h.type)
       map.set(h.date, `${h.name} (${label})`)
     })
     return map

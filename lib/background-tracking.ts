@@ -11,7 +11,7 @@ import {
   isNativeTrackingEnabled,
 } from "./native-background-tracking"
 import { checkEmployeeOnVacation } from "./vacation-utils"
-import { isTodayHolidayByUser } from "./holiday-utils"
+import { isTodayHolidayByUser, holidayTypeLabel } from "./holiday-utils"
 
 interface WorkCenter {
   id: string
@@ -175,10 +175,10 @@ async function autoClockIn(
       return { success: false, reason: "on_vacation" }
     }
 
-    // Bloquear entrada en festivos (nacionales, regionales y locales)
+    // Bloquear entrada en festivos (nacionales, regionales, locales y de convenio)
     const holiday = await isTodayHolidayByUser(userId)
     if (holiday) {
-      const typeLabel = holiday.type === "national" ? "nacional" : holiday.type === "regional" ? "regional" : "local"
+      const typeLabel = holidayTypeLabel(holiday.type)
       console.log(`[v0] Auto-fichaje: RECHAZADO - Hoy es festivo (${holiday.name}, ${typeLabel})`)
       await showClockNotification(
         "🎉 Hoy es Festivo",

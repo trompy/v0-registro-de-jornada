@@ -1,4 +1,5 @@
 import { createClient } from "./supabase/client"
+import { holidayTypeLabel, type HolidayType } from "./holiday-utils"
 
 export interface SpanishRegion {
   code: string
@@ -30,10 +31,43 @@ export const SPANISH_REGIONS: SpanishRegion[] = [
 export interface SpanishHoliday {
   date: string // YYYY-MM-DD
   name: string
-  type: "national" | "regional" | "local"
+  type: HolidayType
 }
 
 export const MAX_LOCAL_HOLIDAYS = 2
+
+/** Convenios colectivos más habituales. Solo una ETIQUETA: las fechas que cada
+ *  convenio fija como festivo varían por provincia y por año, por eso se dan de
+ *  alta a mano en el panel (sin tope) en vez de venir precargadas. */
+export interface SpanishConvenio {
+  code: string
+  label: string
+}
+
+export const SPANISH_CONVENIOS: SpanishConvenio[] = [
+  { code: "metal", label: "Metal (industria, tecnología y servicios)" },
+  { code: "construccion", label: "Construcción" },
+  { code: "comercio", label: "Comercio" },
+  { code: "hosteleria", label: "Hostelería" },
+  { code: "alimentacion", label: "Industria alimentaria" },
+  { code: "transporte", label: "Transporte y logística" },
+  { code: "automocion", label: "Motor y automoción" },
+  { code: "quimica", label: "Industria química" },
+  { code: "electricidad", label: "Electricidad y electrónica" },
+  { code: "textil", label: "Textil y confección" },
+  { code: "papel", label: "Papel y cartón" },
+  { code: "madera", label: "Madera, mueble y corcho" },
+  { code: "seguridad", label: "Seguridad privada" },
+  { code: "limpieza", label: "Limpieza y desinfección" },
+  { code: "sanidad", label: "Sanidad privada" },
+  { code: "educacion", label: "Educación" },
+  { code: "admin", label: "Administración y oficinas" },
+  { code: "farmacia", label: "Farmacia" },
+  { code: "cooperativas", label: "Cooperativas" },
+  { code: "otro", label: "Otro / personalizado" },
+]
+
+export const CONVENIO_OTRO = "otro"
 
 /**
  * Descarga los festivos de España desde date.nager.at (gratis, sin API key),
@@ -108,8 +142,31 @@ export async function getCompanyRegion(companyId: string): Promise<string | null
 
 export async function setCompanyRegion(companyId: string, regionCode: string): Promise<void> {
   const supabase = createClient()
-  const { error } = await supabase.from("companies").update({ holidays_region: regionCode }).eq("id", companyId)
+  const { data, error } = await supabase
+    .from("companies")
+    .update({ holidays_region: regionCode })
+    .eq("id", companyId)
+    .select("id")
   if (error) throw error
+  // PostgREST no da error si RLS deja 0 filas: sin este check el guardado falla en silencio.
+  if (!data || data.length === 0) throw new Error("No se pudo guardar la región (permisos de la empresa)")
+}
+
+export async function getCompanyConvenio(companyId: string): Promise<string | null> {
+  const supabase = createClient()
+  const { data } = await supabase.from("companies").select("convenio").eq("id", companyId).single()
+  return data?.convenio || null
+}
+
+export async function setCompanyConvenio(companyId: string, convenio: string): Promise<void> {
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from("companies")
+    .update({ convenio: convenio || null })
+    .eq("id", companyId)
+    .select("id")
+  if (error) throw error
+  if (!data || data.length === 0) throw new Error("No se pudo guardar el convenio (permisos de la empresa)")
 }
 
 export async function countLocalHolidays(companyId: string, year: number): Promise<number> {
@@ -136,6 +193,50 @@ export async function addLocalHoliday(companyId: string, date: string, name: str
     date,
     name: name.trim() || "Festivo local",
     type: "local",
+  })
+  if (error) throw error
+}
+
+/** Nº de festivos de convenio dados de alta en el año (sin tope). */
+export async function countConvenioHolidays(companyId: string, year: number): Promise<number> {
+  const supabase = createClient()
+  const { count } = await supabase
+    .from("holidays")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .eq("type", "convenio")
+    .gte("date", `${year}-01-01`)
+    .lte("date", `${year}-12-31`)
+  return count || 0
+}
+
+/**
+ * Añade un festivo de convenio. SIN límite: los días que fija cada convenio
+ * colectivo los da de alta el administrador, que es quien conoce el texto.
+ * La tabla tiene UNIQUE(company_id, date), así que comprobamos antes para
+ * devolver un mensaje claro en vez del error 23505 de Postgres.
+ */
+export async function addConvenioHoliday(companyId: string, date: string, name: string): Promise<void> {
+  const supabase = createClient()
+
+  const { data: existing, error: existingError } = await supabase
+    .from("holidays")
+    .select("name, type")
+    .eq("company_id", companyId)
+    .eq("date", date)
+    .maybeSingle()
+  if (existingError) throw existingError
+  if (existing) {
+    throw new Error(
+      `Ya hay un festivo el ${date}: "${existing.name}" (${holidayTypeLabel(existing.type)}). Solo puede haber uno por fecha.`,
+    )
+  }
+
+  const { error } = await supabase.from("holidays").insert({
+    company_id: companyId,
+    date,
+    name: name.trim() || "Festivo de convenio",
+    type: "convenio",
   })
   if (error) throw error
 }

@@ -11,7 +11,7 @@ import { formatLocalTime } from "@/lib/timezone-utils"
 import { showClockNotification } from "@/lib/notification-utils"
 import { checkEmployeeOnVacation } from "@/lib/vacation-utils"
 import { checkEffectiveScheduleForClockIn, getEffectiveScheduleCached, pickEffectiveSegmentNow } from "@/lib/effective-schedule"
-import { isTodayHolidayByUser } from "@/lib/holiday-utils"
+import { isTodayHolidayByUser, holidayTypeLabel } from "@/lib/holiday-utils"
 
 interface WorkCenter {
   id: string
@@ -517,10 +517,10 @@ export function ClockInOutCard({ activeRecord, userId, onClockChange }: ClockInO
         setIsLoading(false)
         return
       }
-      // Bloquear entrada en festivos (nacionales, regionales y locales)
+      // Bloquear entrada en festivos (nacionales, regionales, locales y de convenio)
       const holiday = await isTodayHolidayByUser(userId)
       if (holiday) {
-        const typeLabel = holiday.type === "national" ? "nacional" : holiday.type === "regional" ? "regional" : "local"
+        const typeLabel = holidayTypeLabel(holiday.type)
         setError(`Hoy es festivo (${holiday.name}, ${typeLabel}). No se puede fichar hoy.`)
         setIsLoading(false)
         return

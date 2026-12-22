@@ -134,6 +134,7 @@ public class LocationService extends Service implements LocationListener {
     @Override
     public void onLocationChanged(Location location) {
         lastKnownLocation = location;
+        lastLocationUpdateAt = System.currentTimeMillis();
         
         double latitude = location.getLatitude();
         double longitude = location.getLongitude();
@@ -162,6 +163,13 @@ public class LocationService extends Service implements LocationListener {
     private double lastOutOfRangeLon = Double.NaN;
     // Throttle para pedir un fix fresco cuando el ultimo esta congelado.
     private long lastFreshFixRequestAt = 0L;
+    // Ultima vez que el proveedor mando un fix (detecta sesion GPS muerta en background).
+    private long lastLocationUpdateAt = 0L;
+    private long lastReRegisterAt = 0L;
+    // Coordenada exacta que se repite (detecta un fix "congelado" re-alimentado).
+    private double frozenLat = Double.NaN;
+    private double frozenLon = Double.NaN;
+    private long frozenSince = 0L;
     private void checkAutoClockInOut(double latitude, double longitude) {
         // Evitar procesamiento concurrente (red de seguridad: si lleva >3 min, se reinicia solo)
         if (isProcessingClockAction && System.currentTimeMillis() - clockActionStartedAt > 3 * 60 * 1000L) {
@@ -263,7 +271,20 @@ public class LocationService extends Service implements LocationListener {
                         handleClockOut(activeRecord, nearestCenter, workCenters, latitude, longitude, supabaseUrl, supabaseKey);
                     } else if (nearestCenter != null) {
                         // No está fichado, verificar si debe fichar entrada
-                        handleClockIn(nearestCenter, latitude, longitude, userId, companyId, supabaseUrl, supabaseKey);
+                        if (isFixStaleForClockIn(lastKnownLocation)) {
+                            // Entrada bloqueada: el fix no es fiable (viejo, impreciso o
+                            // congelado). Pedimos uno nuevo en vez de fichar en falso.
+                            ALog.d(getFilesDir(), String.format(Locale.US,
+                                    "CLOCK_IN rechazado: fix no fiable (age=%ds acc=%.0fm)",
+                                    lastKnownLocation != null
+                                            ? (System.currentTimeMillis() - lastKnownLocation.getTime()) / 1000 : -1,
+                                    lastKnownLocation != null && lastKnownLocation.hasAccuracy()
+                                            ? lastKnownLocation.getAccuracy() : -1));
+                            Log.w(TAG, "Entrada bloqueada por fix GPS no fiable");
+                            requestFreshFix(60_000L);
+                        } else {
+                            handleClockIn(nearestCenter, latitude, longitude, userId, companyId, supabaseUrl, supabaseKey);
+                        }
                     }
                 } else {
                     // Auto-fichaje desactivado: enviar recordatorios si corresponde
@@ -310,6 +331,48 @@ public class LocationService extends Service implements LocationListener {
         } catch (Exception e) {
             Log.e(TAG, "Error al buscar centro más cercano", e);
             return null;
+        }
+    }
+
+    /**
+     * Un fix sirve para fichar la entrada solo si es fresco, preciso y no esta
+     * congelado. Sin esta comprobacion un fix de hace horas (p. ej. el proveedor
+     * re-alimentando siempre la misma coordenada) autorizaria fichajes fantasma.
+     */
+    private boolean isFixStaleForClockIn(Location loc) {
+        if (loc == null) return true;
+
+        long ageMs = System.currentTimeMillis() - loc.getTime();
+        if (ageMs > 120_000L) return true;          // fix de mas de 2 minutos
+        if (loc.hasAccuracy() && loc.getAccuracy() > 50f) return true; // precision mala
+
+        // Misma coordenada exacta durante muchos minutos -> fix congelado
+        if (!Double.isNaN(frozenLat)
+                && frozenLat == loc.getLatitude() && frozenLon == loc.getLongitude()) {
+            if (frozenSince > 0 && System.currentTimeMillis() - frozenSince > 10 * 60_000L) {
+                return true;
+            }
+        } else {
+            frozenLat = loc.getLatitude();
+            frozenLon = loc.getLongitude();
+            frozenSince = System.currentTimeMillis();
+        }
+        return false;
+    }
+
+    /** Pide un fix nuevo al proveedor, con throttle para no spamear. */
+    private void requestFreshFix(long throttleMs) {
+        if (System.currentTimeMillis() - lastFreshFixRequestAt < throttleMs) return;
+        lastFreshFixRequestAt = System.currentTimeMillis();
+        try {
+            if (locationManager != null) {
+                locationManager.requestSingleUpdate(LocationManager.GPS_PROVIDER,
+                        LocationService.this, Looper.getMainLooper());
+                locationManager.requestSingleUpdate(LocationManager.NETWORK_PROVIDER,
+                        LocationService.this, Looper.getMainLooper());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "requestSingleUpdate fallo", e);
         }
     }
 
@@ -1267,6 +1330,22 @@ JSONObject effOut = getEffectiveScheduleForToday();
         autoClockRunnable = new Runnable() {
             @Override
             public void run() {
+                long now = System.currentTimeMillis();
+                long fixAge = lastLocationUpdateAt > 0 ? now - lastLocationUpdateAt : Long.MAX_VALUE;
+                if (fixAge > 180_000 && now - lastReRegisterAt > 120_000) {
+                    lastReRegisterAt = now;
+                    ALog.d(getFilesDir(), "GPS sin fix desde " + (fixAge / 60000) + " min, re-registro del proveedor");
+                    Log.d(TAG, "Re-registrando proveedores de ubicacion (fix viejo: " + (fixAge / 60000) + " min)");
+                    try {
+                        if (locationManager != null) {
+                            locationManager.removeUpdates(LocationService.this);
+                            startLocationUpdates();
+                            requestFreshFix(30000); // un fix nuevo para desbloquear
+                        }
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error re-registrando ubicacion", e);
+                    }
+                }
                 if (lastKnownLocation != null) {
                     checkAutoClockInOut(lastKnownLocation.getLatitude(), lastKnownLocation.getLongitude());
                 }
